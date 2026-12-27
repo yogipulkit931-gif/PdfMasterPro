@@ -111,8 +111,8 @@ fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, on
             onOpen(uri.toString())
         }
     }
-    val starred = if (home && !searching) docs.filter { it.starred } else emptyList()
     val searching = query.isNotBlank()
+    val starred = if (home && !searching) docs.filter { it.starred } else emptyList()
     val latest = if (home && !searching) docs.firstOrNull() else null
     val main = if (home && !searching) docs.drop(1).take(5) else arrange(docs, query, byName)
 

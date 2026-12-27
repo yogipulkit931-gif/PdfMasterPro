@@ -110,7 +110,7 @@ fun AppNavigation() {
                             }
                         })
                         Destination.FILES -> LibraryScreen(false, item.emptyText, open)
-                        Destination.TOOLS -> ToolsScreen(requestedTool) { requestedTool = null }
+                        Destination.TOOLS -> ToolsScreen(requestedTool, onRequestHandled = { requestedTool = null })
                         Destination.SETTINGS -> SettingsScreen()
                         else -> Column(
                             Modifier.fillMaxSize().padding(32.dp),
