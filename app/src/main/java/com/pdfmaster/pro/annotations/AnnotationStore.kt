@@ -32,7 +32,8 @@ class AnnotationStore @Inject constructor(@ApplicationContext context: Context) 
                 val p = o.getJSONArray("points")
                 Stroke(
                     o.getInt("page"), o.getInt("color"), o.getDouble("width").toFloat(),
-                    List(p.length() / 2) { Point(p.getDouble(it * 2).toFloat(), p.getDouble(it * 2 + 1).toFloat()) }
+                    List(p.length() / 2) { Point(p.getDouble(it * 2).toFloat(), p.getDouble(it * 2 + 1).toFloat()) },
+                    o.optString("text"), o.optBoolean("note")
                 )
             }
         }.getOrDefault(emptyList())
@@ -43,7 +44,7 @@ class AnnotationStore @Inject constructor(@ApplicationContext context: Context) 
         strokes.forEach { s ->
             val points = JSONArray()
             s.points.forEach { points.put(it.x.toDouble()).put(it.y.toDouble()) }
-            json.put(JSONObject().put("page", s.page).put("color", s.color).put("width", s.width.toDouble()).put("points", points))
+            json.put(JSONObject().put("page", s.page).put("color", s.color).put("width", s.width.toDouble()).put("points", points).put("text", s.text).put("note", s.note))
         }
         val target = AtomicFile(file(uri))
         runCatching {

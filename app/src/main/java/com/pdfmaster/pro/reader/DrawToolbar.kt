@@ -3,6 +3,8 @@ package com.pdfmaster.pro.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,11 +16,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-enum class Tool { PEN, HIGHLIGHTER, ERASER }
+enum class Tool { PEN, HIGHLIGHTER, ERASER, NOTE, TEXT }
 
 data class Pen(val tool: Tool = Tool.PEN, val rgb: Color = Color.Red, val width: Float = 0.005f) {
     val color get() = if (tool == Tool.HIGHLIGHTER) rgb.copy(alpha = 0.35f) else rgb
-    val strokeWidth get() = if (tool == Tool.HIGHLIGHTER) width * 5 else width
+    val strokeWidth get() = when (tool) {
+        Tool.HIGHLIGHTER -> width * 5
+        Tool.TEXT -> width * 6
+        Tool.NOTE -> 0.045f
+        else -> width
+    }
 }
 
 @Composable
@@ -44,7 +51,7 @@ fun DrawToolbar(
                 }
                 TextButton(onClick = onDone) { Text("Done") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Tool.entries.forEach { tool ->
                     FilterChip(
                         selected = pen.tool == tool,
@@ -62,6 +69,9 @@ fun DrawToolbar(
                     )
                 }
                 Slider(pen.width, { onPen(pen.copy(width = it)) }, Modifier.weight(1f), valueRange = 0.002f..0.015f)
+            }
+            if (pen.tool == Tool.NOTE || pen.tool == Tool.TEXT) {
+                Text("Tap the page to add, or tap an item to edit it", style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {

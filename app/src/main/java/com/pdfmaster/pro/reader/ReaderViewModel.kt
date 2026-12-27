@@ -75,6 +75,11 @@ class ReaderViewModel @Inject constructor(
     fun erase(page: Int, path: List<Point>, aspect: Float) = edit(
         drawing.value.change(drawing.value.strokes.filterNot { it.page == page && it.touches(path, 0.015f, aspect) })
     )
+    /** A null replacement deletes the item. */
+    fun replace(old: Stroke, new: Stroke?) = edit(
+        drawing.value.change(drawing.value.strokes.mapNotNull { if (it === old) new else it })
+    )
+
     fun undo() = edit(drawing.value.undo())
     fun redo() = edit(drawing.value.redo())
 

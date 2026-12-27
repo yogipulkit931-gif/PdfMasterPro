@@ -10,6 +10,10 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
 import android.graphics.Matrix
+import android.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import com.pdfmaster.pro.annotations.touches
 import com.pdfmaster.pro.annotations.Point
 import com.pdfmaster.pro.annotations.Stroke
 import androidx.compose.ui.graphics.Path
@@ -102,6 +106,41 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     var pen by remember { mutableStateOf(Pen()) }
     val strokes = remember(history.strokes) { history.strokes.groupBy { it.page } }
     BackHandler(enabled = drawMode) { drawMode = false }
+    var editing by remember { mutableStateOf<Draft?>(null) }
+    fun handlePath(page: Int, path: List<Point>, aspect: Float) {
+        when (pen.tool) {
+            Tool.ERASER -> model.erase(page, path, aspect)
+            Tool.PEN, Tool.HIGHLIGHTER -> model.addStroke(Stroke(page, pen.color.toArgb(), pen.strokeWidth, path))
+            Tool.NOTE, Tool.TEXT -> {
+                val note = pen.tool == Tool.NOTE
+                val existing = model.drawing.value.strokes.lastOrNull {
+                    it.page == page && it.text.isNotEmpty() && it.note == note && it.touches(path.take(1), 0.01f, aspect)
+                }
+                editing = Draft(existing, existing ?: Stroke(page, pen.color.toArgb(), pen.strokeWidth, path.take(1), note = note))
+            }
+        }
+    }
+    var reading by remember { mutableStateOf<Stroke?>(null) }
+    editing?.let { draft ->
+        TextDialog(
+            draft,
+            onSave = { text ->
+                val item = draft.item.copy(text = text)
+                if (draft.existing == null) model.addStroke(item) else model.replace(draft.existing, item)
+                editing = null
+            },
+            onDelete = { draft.existing?.let { model.replace(it, null) }; editing = null },
+            onDismiss = { editing = null }
+        )
+    }
+    reading?.let {
+        AlertDialog(
+            onDismissRequest = { reading = null },
+            title = { Text("Note") },
+            text = { Text(it.text) },
+            confirmButton = { TextButton(onClick = { reading = null }) { Text("Close") } }
+        )
+    }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -289,10 +328,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                     .onGloballyPositioned { applyPending() }
                                     .then(if (fitPage) Modifier.height(viewportHeight * zoom) else Modifier.heightIn(min = viewportHeight)),
                                 Alignment.Center
-                            ) { PdfPage(model, page, pixels, rotation, fitPage, marks[page].orEmpty(), strokes[page].orEmpty(), if (drawMode) pen else null) { path, aspect ->
-                                if (pen.tool == Tool.ERASER) model.erase(page, path, aspect)
-                                else model.addStroke(Stroke(page, pen.color.toArgb(), pen.strokeWidth, path))
-                            } }
+                            ) { PdfPage(model, page, pixels, rotation, fitPage, marks[page].orEmpty(), strokes[page].orEmpty(), if (drawMode) pen else null, { reading = it }) { path, aspect -> handlePath(page, path, aspect) } }
                         }
                     } else Box(previewLayer.horizontalScroll(wideX, !drawMode)) {
                         LazyColumn(
@@ -302,10 +338,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(s.pageCount) {
-                                PdfPage(model, it, pixels, rotation, false, marks[it].orEmpty(), strokes[it].orEmpty(), if (drawMode) pen else null) { path, aspect ->
-                                if (pen.tool == Tool.ERASER) model.erase(it, path, aspect)
-                                else model.addStroke(Stroke(it, pen.color.toArgb(), pen.strokeWidth, path))
-                            }
+                                PdfPage(model, it, pixels, rotation, false, marks[it].orEmpty(), strokes[it].orEmpty(), if (drawMode) pen else null, { reading = it }) { path, aspect -> handlePath(it, path, aspect) }
                             }
                         }
                     }
@@ -313,6 +346,25 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             }
         }
     }
+}
+
+private data class Draft(val existing: Stroke?, val item: Stroke)
+
+@Composable
+private fun TextDialog(draft: Draft, onSave: (String) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    var text by remember(draft) { mutableStateOf(draft.item.text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (draft.item.note) "Note" else "Text box") },
+        text = { OutlinedTextField(text, { text = it }, minLines = 3, maxLines = 8) },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trimEnd()) }) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (draft.existing != null) TextButton(onClick = onDelete) { Text("Delete") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -368,9 +420,10 @@ private fun JumpDialog(pageCount: Int, onJump: (Int) -> Unit, onDismiss: () -> U
 
 @Composable
 private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: Int = 0, fitPage: Boolean = false, marks: List<MatchBox> = emptyList(),
-    ink: List<Stroke> = emptyList(), pen: Pen? = null, onPath: (List<Point>, Float) -> Unit = { _, _ -> }) {
+    ink: List<Stroke> = emptyList(), pen: Pen? = null, onNote: (Stroke) -> Unit = {}, onPath: (List<Point>, Float) -> Unit = { _, _ -> }) {
     var live by remember { mutableStateOf(emptyList<Point>()) }
     val finish by rememberUpdatedState(onPath)
+    val openNote by rememberUpdatedState(onNote)
     var bitmap by remember(index) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(index) { mutableStateOf(false) }
     LaunchedEffect(index, width) {
@@ -403,7 +456,7 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: In
                     )
                 }
                 val pageWidth = if (rotation % 180 == 0) width else height
-                val preview = if (pen != null && pen.tool != Tool.ERASER && live.isNotEmpty())
+                val preview = if (pen != null && (pen.tool == Tool.PEN || pen.tool == Tool.HIGHLIGHTER) && live.isNotEmpty())
                     listOf(Stroke(index, pen.color.toArgb(), pen.strokeWidth, live)) else emptyList()
                 (ink + preview).forEach { stroke ->
                     val points = stroke.points.map {
@@ -411,7 +464,24 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: In
                         Offset(x + p.x * width, y + p.y * height)
                     }
                     val thickness = stroke.width * pageWidth
-                    if (points.size == 1) drawCircle(Color(stroke.color), thickness / 2, points[0])
+                    if (stroke.note) {
+                        val side = thickness
+                        val corner = points[0] - Offset(side / 2, side / 2)
+                        drawRect(Color(stroke.color), corner, Size(side, side))
+                        for (line in 1..3) drawLine(
+                            Color.White, corner + Offset(side * 0.2f, side * 0.25f * line),
+                            corner + Offset(side * 0.8f, side * 0.25f * line), side * 0.08f
+                        )
+                    } else if (stroke.text.isNotEmpty()) drawIntoCanvas { canvas ->
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = stroke.color; textSize = thickness }
+                        val native = canvas.nativeCanvas
+                        native.save()
+                        native.rotate(rotation.toFloat(), points[0].x, points[0].y)
+                        stroke.text.lines().forEachIndexed { i, line ->
+                            native.drawText(line, points[0].x, points[0].y + thickness * (1f + i * 1.2f), paint)
+                        }
+                        native.restore()
+                    } else if (points.size == 1) drawCircle(Color(stroke.color), thickness / 2, points[0])
                     else if (points.size > 1) {
                         val path = Path().apply {
                             moveTo(points[0].x, points[0].y)
@@ -420,7 +490,25 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: In
                         drawPath(path, Color(stroke.color), style = LineStyle(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                 }
-            }.then(if (pen == null) Modifier else Modifier.pointerInput(pen, rotation, image) {
+            }.then(if (pen == null) Modifier.pointerInput(ink, rotation, image) {
+                // While reading, only a tap on a note is taken; other touches pass through.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                    val scale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
+                    val width = image.width * scale
+                    val height = image.height * scale
+                    val tap = Point(
+                        (up.position.x - (size.width - width) / 2) / width,
+                        (up.position.y - (size.height - height) / 2) / height
+                    ).rotated(-rotation)
+                    val aspect = if (rotation % 180 == 0) height / width else width / height
+                    ink.lastOrNull { it.note && it.touches(listOf(tap), 0.015f, aspect) }?.let {
+                        up.consume()
+                        openNote(it)
+                    }
+                }
+            } else Modifier.pointerInput(pen, rotation, image) {
                 val scale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
                 val width = image.width * scale
                 val height = image.height * scale

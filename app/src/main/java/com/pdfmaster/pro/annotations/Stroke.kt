@@ -13,11 +13,24 @@ data class Point(val x: Float, val y: Float) {
 }
 
 /** width is a fraction of the page width. */
-data class Stroke(val page: Int, val color: Int, val width: Float, val points: List<Point>)
+data class Stroke(
+    val page: Int, val color: Int, val width: Float, val points: List<Point>,
+    /** Empty for ink. Otherwise a note or a text box; width is then the marker or font size. */
+    val text: String = "", val note: Boolean = false
+)
 
 /** aspect is page height / width. */
 fun Stroke.touches(path: List<Point>, radius: Float, aspect: Float): Boolean =
-    path.any { p ->
+    if (text.isNotEmpty() && !note) {
+        // A text box starts at its top left point; its size is estimated from the text.
+        val lines = text.lines()
+        val boxWidth = lines.maxOf { it.length } * width * 0.55f
+        val boxHeight = lines.size * width * 1.2f
+        path.any {
+            it.x - points[0].x in -radius..boxWidth + radius &&
+                (it.y - points[0].y) * aspect in -radius..boxHeight + radius
+        }
+    } else path.any { p ->
         points.indices.any { i ->
             val a = points[i]
             val b = points.getOrElse(i + 1) { a }

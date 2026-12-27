@@ -12,6 +12,12 @@ import org.junit.Test
 class AnnotationTest {
     private val line = Stroke(0, 0, 0.01f, listOf(Point(0f, 0.5f), Point(1f, 0.5f)))
 
+    @Test fun textBoxCanBeHitInsideOnly() {
+        val box = Stroke(0, 0, 0.03f, listOf(Point(0.1f, 0.1f)), text = "Hello world")
+        assertTrue(box.touches(listOf(Point(0.2f, 0.11f)), 0.01f, 1.4f))
+        assertFalse(box.touches(listOf(Point(0.8f, 0.11f)), 0.01f, 1.4f))
+    }
+
     @Test fun undoAndRedo() {
         val drawn = History().change(listOf(line))
         assertEquals(emptyList<Stroke>(), drawn.undo().strokes)
