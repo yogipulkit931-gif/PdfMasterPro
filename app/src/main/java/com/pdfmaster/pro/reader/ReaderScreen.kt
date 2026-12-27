@@ -135,11 +135,6 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                         }
                     }
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search") }
-                    IconButton(onClick = { model.toggleBookmark(current) }) {
-                        if (current in bookmarks) Icon(Icons.Filled.Favorite, "Remove bookmark")
-                        else Icon(Icons.Filled.FavoriteBorder, "Add bookmark")
-                    }
-                    IconButton(onClick = { showPages = true }) { Icon(Icons.AutoMirrored.Filled.List, "Pages") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -147,6 +142,8 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                 DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
                             }
                             item("Draw") { drawMode = true }
+                            item(if (current in bookmarks) "Remove bookmark" else "Add bookmark") { model.toggleBookmark(current) }
+                            item("Page thumbnails") { showPages = true }
                             item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
                             item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
                             item(if (single) "Continuous scroll" else "Single page") {
