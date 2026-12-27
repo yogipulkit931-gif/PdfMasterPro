@@ -2,6 +2,9 @@ package com.pdfmaster.pro.reader
 
 import android.app.Activity
 import android.graphics.Bitmap
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -193,16 +196,34 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 val pageY = remember { mutableMapOf<Int, ScrollState>() }
                 // Scroll targets waiting for the resized content to be laid out; -1 means none.
                 val pending = remember { floatArrayOf(-1f, -1f) }
+                // While pinching only this GPU transform changes; layout is updated once at the end.
+                var preview by remember { mutableFloatStateOf(1f) }
+                var shift by remember { mutableStateOf(Offset.Zero) }
+                val committing = remember { booleanArrayOf(false) }
+                val previewLayer = Modifier.graphicsLayer {
+                    scaleX = preview
+                    scaleY = preview
+                    translationX = shift.x
+                    translationY = shift.y
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
                 fun scrollX() = if (single) pageX[pager.currentPage] else wideX
                 fun applyPending() {
                     val x = scrollX()
                     if (x != null && pending[0] >= 0) { x.dispatchRawDelta(pending[0] - x.value); pending[0] = -1f }
                     val y = if (single) pageY[pager.currentPage] else null
                     if (y != null && pending[1] >= 0) { y.dispatchRawDelta(pending[1] - y.value); pending[1] = -1f }
+                    if (committing[0]) {
+                        committing[0] = false
+                        preview = 1f
+                        shift = Offset.Zero
+                    }
                 }
                 // Keeps the content under `from` below the fingers, now at `to`.
                 fun zoomTo(target: Float, from: Offset, to: Offset) {
-                    val next = target.coerceIn(1f, 4f)
+                    var next = target.coerceIn(1f, 4f)
+                    // A tiny change would not trigger a new layout, so treat it as a pure pan.
+                    if (kotlin.math.abs(next / zoom - 1f) < 0.01f) next = zoom
                     val factor = next / zoom
                     zoom = next
                     scrollX()?.let {
@@ -219,20 +240,39 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                     if (factor == 1f) applyPending() // no new layout will happen
                 }
                 BoxWithConstraints(
-                    Modifier.fillMaxSize()
+                    Modifier.fillMaxSize().clipToBounds()
                         .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { if (!drawMode) zoomTo(if (zoom > 1f) 1f else 2f, it, it) }) }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
+                                var pinching = false
+                                var scale = 1f
+                                var anchor = Offset.Zero
+                                var focus = Offset.Zero
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.changes.size > 1) {
+                                    if (event.changes.count { it.pressed } > 1) {
                                         val from = event.calculateCentroid(useCurrent = false)
                                         val to = event.calculateCentroid(useCurrent = true)
-                                        if (from.isSpecified && to.isSpecified) zoomTo(zoom * event.calculateZoom(), from, to)
-                                        event.changes.forEach { it.consume() }
+                                        if (from.isSpecified && to.isSpecified) {
+                                            if (!pinching) {
+                                                pinching = true
+                                                anchor = from
+                                                focus = from
+                                            }
+                                            scale = (scale * event.calculateZoom()).coerceIn(1f / zoom, 4f / zoom)
+                                            focus += to - from
+                                            preview = scale
+                                            shift = focus - anchor * scale
+                                        }
                                     }
+                                    // Also swallow the finger left down, so it cannot scroll and cause a jump.
+                                    if (pinching) event.changes.forEach { it.consume() }
                                 } while (event.changes.any { it.pressed })
+                                if (pinching) {
+                                    committing[0] = true
+                                    zoomTo(zoom * scale, anchor, focus)
+                                }
                             }
                         }
                 ) {
@@ -240,7 +280,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                     // Sharper bitmap when zoomed, in steps, capped to limit memory.
                     val pixels = (constraints.maxWidth * if (zoom > 1.25f) 2 else 1).coerceAtMost(2048)
                     val viewportHeight = maxHeight
-                    if (single) HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 8.dp, userScrollEnabled = !drawMode) { page ->
+                    if (single) HorizontalPager(pager, Modifier.fillMaxSize().then(previewLayer), pageSpacing = 8.dp, userScrollEnabled = !drawMode) { page ->
                         val x = pageX.getOrPut(page) { ScrollState(0) }
                         val y = pageY.getOrPut(page) { ScrollState(0) }
                         Box(Modifier.fillMaxSize().horizontalScroll(x, !drawMode).verticalScroll(y, !drawMode)) {
@@ -254,7 +294,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                 else model.addStroke(Stroke(page, pen.color.toArgb(), pen.strokeWidth, path))
                             } }
                         }
-                    } else Box(Modifier.horizontalScroll(wideX, !drawMode)) {
+                    } else Box(previewLayer.horizontalScroll(wideX, !drawMode)) {
                         LazyColumn(
                             Modifier.width(viewportWidth * zoom).fillMaxHeight().onGloballyPositioned { applyPending() },
                             state = list,

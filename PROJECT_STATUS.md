@@ -7,7 +7,8 @@
 - 0.6.0: single-page mode, fit page/width, view rotation; checked on device.
 - 0.7.0: search highlight; checked on device. Not drawn on rotated pages or rotated text.
 - 0.8.0: file manager; checked on device.
-- 0.9.1 (awaiting CI): zoom now centres on the fingers or double-tap point.
+- 0.9.1: zoom followed the fingers but shook on device.
+- 0.9.2 (awaiting CI): pinch previews with a transform, layout commits on release.
 - 0.9.0: pen, highlighter, eraser, undo/redo; checked on device. Stored in the app only; not in shared or printed PDFs.
 - 0.2.0 added: open PDF, recent list, continuous reader, pinch and double-tap zoom, resume last page.
 - Not yet: password entry, annotations, editing, tools, scanner.
