@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pdfmaster.pro.library.RecentDoc
 import com.pdfmaster.pro.library.RecentStore
+import com.pdfmaster.pro.library.toggle
 import com.pdfmaster.pro.pdf.PdfDocument
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -75,6 +76,14 @@ class ReaderViewModel @Inject constructor(
         cache.get(key) ?: try {
             document?.render(index, width) { isActive }?.also { cache.put(key, it) }
         } catch (e: Exception) { null } catch (e: OutOfMemoryError) { cache.evictAll(); null }
+    }
+
+    private val mutableBookmarks = MutableStateFlow(store.bookmarks(uri))
+    val bookmarks = mutableBookmarks.asStateFlow()
+
+    fun toggleBookmark(page: Int) {
+        mutableBookmarks.value = toggle(mutableBookmarks.value, page)
+        store.saveBookmarks(uri, mutableBookmarks.value)
     }
 
     fun savePage(page: Int) = store.setPage(uri, page)

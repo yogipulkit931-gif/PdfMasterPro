@@ -20,6 +20,12 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
     fun setPage(uri: String, page: Int) =
         save(state.value.map { if (it.uri == uri) it.copy(page = page) else it })
 
+    fun bookmarks(uri: String): Set<Int> =
+        prefs.getStringSet("bm:$uri", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
+
+    fun saveBookmarks(uri: String, pages: Set<Int>) =
+        prefs.edit().putStringSet("bm:$uri", pages.map { it.toString() }.toSet()).apply()
+
     private fun save(list: List<RecentDoc>) {
         state.value = list
         val json = JSONArray()

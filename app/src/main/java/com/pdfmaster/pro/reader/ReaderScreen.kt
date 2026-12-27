@@ -3,6 +3,16 @@ package com.pdfmaster.pro.reader
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -30,6 +40,10 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     val state by model.state.collectAsState()
     val ready = state as? ReaderState.Ready
     val list = rememberLazyListState()
+    val bookmarks by model.bookmarks.collectAsState()
+    val scope = rememberCoroutineScope()
+    var showPages by remember { mutableStateOf(false) }
+    var showJump by remember { mutableStateOf(false) }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -41,8 +55,43 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
         TopAppBar(
             title = { Text(ready?.name ?: "Reader", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            actions = { if (ready != null) Text("${list.firstVisibleItemIndex + 1} / ${ready.pageCount}", Modifier.padding(end = 16.dp)) }
+            actions = {
+                if (ready != null) {
+                    val current = list.firstVisibleItemIndex
+                    TextButton(onClick = { showJump = true }) { Text("${current + 1} / ${ready.pageCount}") }
+                    IconButton(onClick = { model.toggleBookmark(current) }) {
+                        if (current in bookmarks) Icon(Icons.Filled.Favorite, "Remove bookmark")
+                        else Icon(Icons.Filled.FavoriteBorder, "Add bookmark")
+                    }
+                    IconButton(onClick = { showPages = true }) { Icon(Icons.AutoMirrored.Filled.List, "Pages") }
+                }
+            }
         )
+        val jump: (Int) -> Unit = { page ->
+            showJump = false
+            showPages = false
+            scope.launch { list.scrollToItem(page) }
+        }
+        if (showJump && ready != null) JumpDialog(ready.pageCount, jump) { showJump = false }
+        if (showPages && ready != null) ModalBottomSheet(onDismissRequest = { showPages = false }) {
+            var onlyMarked by remember { mutableStateOf(false) }
+            FilterChip(onlyMarked, { onlyMarked = !onlyMarked }, { Text("Bookmarked only") }, Modifier.padding(horizontal = 16.dp))
+            val pages = if (onlyMarked) bookmarks.sorted() else (0 until ready.pageCount).toList()
+            if (pages.isEmpty()) Text("No bookmarks yet", Modifier.padding(16.dp))
+            LazyVerticalGrid(
+                GridCells.Adaptive(96.dp),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(pages, key = { it }) { page ->
+                    Column(Modifier.clickable { jump(page) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        PdfPage(model, page, 240)
+                        Text("${page + 1}")
+                    }
+                }
+            }
+        }
         when (val s = state) {
             ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is ReaderState.Failed -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(s.message) }
@@ -80,6 +129,27 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             }
         }
     }
+}
+
+@Composable
+private fun JumpDialog(pageCount: Int, onJump: (Int) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val page = text.toIntOrNull()?.takeIf { it in 1..pageCount }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Go to page") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("1 to $pageCount") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        },
+        confirmButton = { TextButton(enabled = page != null, onClick = { page?.let { onJump(it - 1) } }) { Text("Go") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable
