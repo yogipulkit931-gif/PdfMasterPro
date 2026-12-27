@@ -8,6 +8,11 @@ import android.util.LruCache
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pdfmaster.pro.annotations.AnnotationStore
+import com.pdfmaster.pro.annotations.History
+import com.pdfmaster.pro.annotations.Point
+import com.pdfmaster.pro.annotations.Stroke
+import com.pdfmaster.pro.annotations.touches
 import com.pdfmaster.pro.library.RecentDoc
 import com.pdfmaster.pro.library.RecentStore
 import com.pdfmaster.pro.library.toggle
@@ -46,6 +51,7 @@ sealed interface ReaderState {
 class ReaderViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val store: RecentStore,
+    private val annotations: AnnotationStore,
     handle: SavedStateHandle
 ) : ViewModel() {
     private val uri: String = checkNotNull(handle["uri"])
@@ -56,6 +62,21 @@ class ReaderViewModel @Inject constructor(
     }
     private val mutableState = MutableStateFlow<ReaderState>(ReaderState.Loading)
     val state = mutableState.asStateFlow()
+
+    private val mutableDrawing = MutableStateFlow(History())
+    val drawing = mutableDrawing.asStateFlow()
+
+    private fun edit(next: History) {
+        mutableDrawing.value = next
+        annotations.save(uri, next.strokes)
+    }
+
+    fun addStroke(stroke: Stroke) = edit(drawing.value.change(drawing.value.strokes + stroke))
+    fun erase(page: Int, path: List<Point>, aspect: Float) = edit(
+        drawing.value.change(drawing.value.strokes.filterNot { it.page == page && it.touches(path, 0.015f, aspect) })
+    )
+    fun undo() = edit(drawing.value.undo())
+    fun redo() = edit(drawing.value.redo())
 
     init { viewModelScope.launch { mutableState.value = withContext(Dispatchers.IO) { open() } } }
 
@@ -75,6 +96,7 @@ class ReaderViewModel @Inject constructor(
                     ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Document"
                 val page = (store.find(uri)?.page ?: 0).coerceIn(0, pdf.pageCount - 1)
                 store.opened(RecentDoc(uri, name, page))
+                mutableDrawing.value = History(annotations.load(uri))
                 ReaderState.Ready(name, pdf.pageCount, page)
             }
         } catch (e: SecurityException) {

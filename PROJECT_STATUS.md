@@ -6,7 +6,8 @@
 - 0.5.0: share, print, full screen, document info; checked on device.
 - 0.6.0: single-page mode, fit page/width, view rotation; checked on device.
 - 0.7.0: search highlight; checked on device. Not drawn on rotated pages or rotated text.
-- 0.8.0 (awaiting CI): star, name search, sort, grid/list, details, remove, rename, delete.
+- 0.8.0: file manager; checked on device.
+- 0.9.0 (awaiting CI): pen, highlighter, eraser, undo/redo. Stored in the app only; not in shared or printed PDFs.
 - 0.2.0 added: open PDF, recent list, continuous reader, pinch and double-tap zoom, resume last page.
 - Not yet: password entry, annotations, editing, tools, scanner.
 - Recents use SharedPreferences until Room is added.

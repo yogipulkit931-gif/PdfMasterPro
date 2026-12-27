@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pdfmaster.pro.annotations.AnnotationStore
 import com.pdfmaster.pro.reader.fileSize
 import com.pdfmaster.pro.reader.formatSize
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,7 +36,8 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val store: RecentStore
+    private val store: RecentStore,
+    private val annotations: AnnotationStore
 ) : ViewModel() {
     val docs = store.docs
     val message = MutableStateFlow<String?>(null)
@@ -52,11 +54,13 @@ class LibraryViewModel @Inject constructor(
     fun rename(doc: RecentDoc, newName: String) = change("This file cannot be renamed here.") {
         val name = if (newName.endsWith(".pdf", ignoreCase = true)) newName else "$newName.pdf"
         val renamed = DocumentsContract.renameDocument(context.contentResolver, Uri.parse(doc.uri), name)
+        annotations.move(doc.uri, renamed?.toString() ?: doc.uri)
         store.renamed(doc.uri, renamed?.toString() ?: doc.uri, name)
     }
 
     fun delete(doc: RecentDoc) = change("This file cannot be deleted here.") {
         check(DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(doc.uri)))
+        annotations.delete(doc.uri)
         store.remove(doc.uri)
     }
 

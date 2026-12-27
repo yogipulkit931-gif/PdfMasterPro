@@ -3,6 +3,13 @@ package com.pdfmaster.pro.reader
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import com.pdfmaster.pro.annotations.Point
+import com.pdfmaster.pro.annotations.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke as LineStyle
+import androidx.compose.ui.graphics.toArgb
 import com.pdfmaster.pro.pdf.Box as MatchBox
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +90,11 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     var rotation by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val search by model.searchState.collectAsState()
     val marks = remember(search.hits) { search.hits.associate { it.page to it.boxes } }
+    val history by model.drawing.collectAsState()
+    var drawMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var pen by remember { mutableStateOf(Pen()) }
+    val strokes = remember(history.strokes) { history.strokes.groupBy { it.page } }
+    BackHandler(enabled = drawMode) { drawMode = false }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -113,6 +125,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                             val item: @Composable (String, () -> Unit) -> Unit = { label, action ->
                                 DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
                             }
+                            item("Draw") { drawMode = true }
                             item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
                             item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
                             item(if (single) "Continuous scroll" else "Single page") {
@@ -165,6 +178,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 }
             }
         }
+        if (drawMode) DrawToolbar(pen, { pen = it }, history.canUndo, history.canRedo, model::undo, model::redo) { drawMode = false }
         when (val s = state) {
             ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is ReaderState.Failed -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(s.message) }
@@ -172,7 +186,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 var zoom by remember { mutableFloatStateOf(1f) }
                 BoxWithConstraints(
                     Modifier.fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { zoom = if (zoom > 1f) 1f else 2f }) }
+                        .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { if (!drawMode) zoom = if (zoom > 1f) 1f else 2f }) }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
@@ -190,21 +204,30 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                     // Sharper bitmap when zoomed, in steps, capped to limit memory.
                     val pixels = (constraints.maxWidth * if (zoom > 1.25f) 2 else 1).coerceAtMost(2048)
                     val viewportHeight = maxHeight
-                    if (single) HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 8.dp) { page ->
-                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
+                    if (single) HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 8.dp, userScrollEnabled = !drawMode) { page ->
+                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState(), !drawMode).verticalScroll(rememberScrollState(), !drawMode)) {
                             Box(
                                 Modifier.width(viewportWidth * zoom)
                                     .then(if (fitPage) Modifier.height(viewportHeight * zoom) else Modifier.heightIn(min = viewportHeight)),
                                 Alignment.Center
-                            ) { PdfPage(model, page, pixels, rotation, fitPage, marks[page].orEmpty()) }
+                            ) { PdfPage(model, page, pixels, rotation, fitPage, marks[page].orEmpty(), strokes[page].orEmpty(), if (drawMode) pen else null) { path, aspect ->
+                                if (pen.tool == Tool.ERASER) model.erase(page, path, aspect)
+                                else model.addStroke(Stroke(page, pen.color.toArgb(), pen.strokeWidth, path))
+                            } }
                         }
-                    } else Box(Modifier.horizontalScroll(rememberScrollState())) {
+                    } else Box(Modifier.horizontalScroll(rememberScrollState(), !drawMode)) {
                         LazyColumn(
                             Modifier.width(viewportWidth * zoom).fillMaxHeight(),
                             state = list,
+                            userScrollEnabled = !drawMode,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(s.pageCount) { PdfPage(model, it, pixels, rotation, marks = marks[it].orEmpty()) }
+                            items(s.pageCount) {
+                                PdfPage(model, it, pixels, rotation, false, marks[it].orEmpty(), strokes[it].orEmpty(), if (drawMode) pen else null) { path, aspect ->
+                                if (pen.tool == Tool.ERASER) model.erase(it, path, aspect)
+                                else model.addStroke(Stroke(it, pen.color.toArgb(), pen.strokeWidth, path))
+                            }
+                            }
                         }
                     }
                 }
@@ -265,7 +288,10 @@ private fun JumpDialog(pageCount: Int, onJump: (Int) -> Unit, onDismiss: () -> U
 }
 
 @Composable
-private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: Int = 0, fitPage: Boolean = false, marks: List<MatchBox> = emptyList()) {
+private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: Int = 0, fitPage: Boolean = false, marks: List<MatchBox> = emptyList(),
+    ink: List<Stroke> = emptyList(), pen: Pen? = null, onPath: (List<Point>, Float) -> Unit = { _, _ -> }) {
+    var live by remember { mutableStateOf(emptyList<Point>()) }
+    val finish by rememberUpdatedState(onPath)
     var bitmap by remember(index) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(index) { mutableStateOf(false) }
     LaunchedEffect(index, width) {
@@ -297,7 +323,54 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: In
                         Size((box.right - box.left) * width, (box.bottom - box.top) * height)
                     )
                 }
-            },
+                val pageWidth = if (rotation % 180 == 0) width else height
+                val preview = if (pen != null && pen.tool != Tool.ERASER && live.isNotEmpty())
+                    listOf(Stroke(index, pen.color.toArgb(), pen.strokeWidth, live)) else emptyList()
+                (ink + preview).forEach { stroke ->
+                    val points = stroke.points.map {
+                        val p = it.rotated(rotation)
+                        Offset(x + p.x * width, y + p.y * height)
+                    }
+                    val thickness = stroke.width * pageWidth
+                    if (points.size == 1) drawCircle(Color(stroke.color), thickness / 2, points[0])
+                    else if (points.size > 1) {
+                        val path = Path().apply {
+                            moveTo(points[0].x, points[0].y)
+                            points.drop(1).forEach { lineTo(it.x, it.y) }
+                        }
+                        drawPath(path, Color(stroke.color), style = LineStyle(thickness, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                }
+            }.then(if (pen == null) Modifier else Modifier.pointerInput(pen, rotation, image) {
+                val scale = minOf(size.width.toFloat() / image.width, size.height.toFloat() / image.height)
+                val width = image.width * scale
+                val height = image.height * scale
+                val aspect = if (rotation % 180 == 0) height / width else width / height
+                fun toPage(position: Offset) = Point(
+                    ((position.x - (size.width - width) / 2) / width).coerceIn(0f, 1f),
+                    ((position.y - (size.height - height) / 2) / height).coerceIn(0f, 1f)
+                ).rotated(-rotation)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    var path = listOf(toPage(down.position))
+                    live = path
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.size > 1) cancelled = true
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        if (!cancelled) {
+                            path = path + toPage(change.position)
+                            live = path
+                            change.consume()
+                        }
+                    }
+                    if (!cancelled) finish(path, aspect)
+                    live = emptyList()
+                }
+            }),
             contentScale = if (fitPage) ContentScale.Fit else ContentScale.FillWidth
         )
     } else {
