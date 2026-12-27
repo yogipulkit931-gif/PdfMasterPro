@@ -20,6 +20,23 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
     fun setPage(uri: String, page: Int) =
         save(state.value.map { if (it.uri == uri) it.copy(page = page) else it })
 
+    fun toggleStar(uri: String) =
+        save(state.value.map { if (it.uri == uri) it.copy(starred = !it.starred) else it })
+
+    fun remove(uri: String) {
+        save(state.value.filterNot { it.uri == uri })
+        saveBookmarks(uri, emptySet())
+    }
+
+    fun renamed(oldUri: String, newUri: String, name: String) {
+        val marks = bookmarks(oldUri)
+        save(state.value.map { if (it.uri == oldUri) it.copy(uri = newUri, name = name) else it })
+        if (oldUri != newUri) {
+            saveBookmarks(newUri, marks)
+            saveBookmarks(oldUri, emptySet())
+        }
+    }
+
     var singlePage: Boolean
         get() = prefs.getBoolean("singlePage", false)
         set(value) = prefs.edit().putBoolean("singlePage", value).apply()
@@ -33,7 +50,7 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
     private fun save(list: List<RecentDoc>) {
         state.value = list
         val json = JSONArray()
-        list.forEach { json.put(JSONObject().put("uri", it.uri).put("name", it.name).put("page", it.page)) }
+        list.forEach { json.put(JSONObject().put("uri", it.uri).put("name", it.name).put("page", it.page).put("starred", it.starred)) }
         prefs.edit().putString("docs", json.toString()).apply()
     }
 
@@ -41,7 +58,7 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
         val json = JSONArray(prefs.getString("docs", "[]"))
         List(json.length()) {
             val o = json.getJSONObject(it)
-            RecentDoc(o.getString("uri"), o.getString("name"), o.getInt("page"))
+            RecentDoc(o.getString("uri"), o.getString("name"), o.getInt("page"), o.optBoolean("starred"))
         }
     }.getOrDefault(emptyList())
 }

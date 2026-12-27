@@ -50,8 +50,8 @@ fun AppNavigation() {
                 composable(item.route) {
                     val open: (String) -> Unit = { nav.navigate("reader?uri=" + Uri.encode(it)) }
                     when (item) {
-                        Destination.HOME -> LibraryScreen(5, item.emptyText, open)
-                        Destination.FILES -> LibraryScreen(50, item.emptyText, open)
+                        Destination.HOME -> LibraryScreen(true, item.emptyText, open)
+                        Destination.FILES -> LibraryScreen(false, item.emptyText, open)
                         else -> Column(
                             Modifier.fillMaxSize().padding(32.dp),
                             verticalArrangement = Arrangement.Center,
