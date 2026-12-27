@@ -2,6 +2,10 @@ package com.pdfmaster.pro.reader
 
 import android.app.Activity
 import android.graphics.Bitmap
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.roundToInt
 import android.graphics.Matrix
 import com.pdfmaster.pro.annotations.Point
 import com.pdfmaster.pro.annotations.Stroke
@@ -184,16 +188,48 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             is ReaderState.Failed -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(s.message) }
             is ReaderState.Ready -> {
                 var zoom by remember { mutableFloatStateOf(1f) }
+                val wideX = rememberScrollState()
+                val pageX = remember { mutableMapOf<Int, ScrollState>() }
+                val pageY = remember { mutableMapOf<Int, ScrollState>() }
+                // Scroll targets waiting for the resized content to be laid out; -1 means none.
+                val pending = remember { floatArrayOf(-1f, -1f) }
+                fun scrollX() = if (single) pageX[pager.currentPage] else wideX
+                fun applyPending() {
+                    val x = scrollX()
+                    if (x != null && pending[0] >= 0) { x.dispatchRawDelta(pending[0] - x.value); pending[0] = -1f }
+                    val y = if (single) pageY[pager.currentPage] else null
+                    if (y != null && pending[1] >= 0) { y.dispatchRawDelta(pending[1] - y.value); pending[1] = -1f }
+                }
+                // Keeps the content under `from` below the fingers, now at `to`.
+                fun zoomTo(target: Float, from: Offset, to: Offset) {
+                    val next = target.coerceIn(1f, 4f)
+                    val factor = next / zoom
+                    zoom = next
+                    scrollX()?.let {
+                        val base = if (pending[0] >= 0) pending[0] else it.value.toFloat()
+                        pending[0] = ((base + from.x) * factor - to.x).coerceAtLeast(0f)
+                    }
+                    if (single) pageY[pager.currentPage]?.let {
+                        val base = if (pending[1] >= 0) pending[1] else it.value.toFloat()
+                        pending[1] = ((base + from.y) * factor - to.y).coerceAtLeast(0f)
+                    } else list.requestScrollToItem(
+                        list.firstVisibleItemIndex,
+                        ((list.firstVisibleItemScrollOffset + from.y) * factor - to.y).roundToInt()
+                    )
+                    if (factor == 1f) applyPending() // no new layout will happen
+                }
                 BoxWithConstraints(
                     Modifier.fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { if (!drawMode) zoom = if (zoom > 1f) 1f else 2f }) }
+                        .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { if (!drawMode) zoomTo(if (zoom > 1f) 1f else 2f, it, it) }) }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     if (event.changes.size > 1) {
-                                        zoom = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
+                                        val from = event.calculateCentroid(useCurrent = false)
+                                        val to = event.calculateCentroid(useCurrent = true)
+                                        if (from.isSpecified && to.isSpecified) zoomTo(zoom * event.calculateZoom(), from, to)
                                         event.changes.forEach { it.consume() }
                                     }
                                 } while (event.changes.any { it.pressed })
@@ -205,9 +241,12 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                     val pixels = (constraints.maxWidth * if (zoom > 1.25f) 2 else 1).coerceAtMost(2048)
                     val viewportHeight = maxHeight
                     if (single) HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 8.dp, userScrollEnabled = !drawMode) { page ->
-                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState(), !drawMode).verticalScroll(rememberScrollState(), !drawMode)) {
+                        val x = pageX.getOrPut(page) { ScrollState(0) }
+                        val y = pageY.getOrPut(page) { ScrollState(0) }
+                        Box(Modifier.fillMaxSize().horizontalScroll(x, !drawMode).verticalScroll(y, !drawMode)) {
                             Box(
                                 Modifier.width(viewportWidth * zoom)
+                                    .onGloballyPositioned { applyPending() }
                                     .then(if (fitPage) Modifier.height(viewportHeight * zoom) else Modifier.heightIn(min = viewportHeight)),
                                 Alignment.Center
                             ) { PdfPage(model, page, pixels, rotation, fitPage, marks[page].orEmpty(), strokes[page].orEmpty(), if (drawMode) pen else null) { path, aspect ->
@@ -215,9 +254,9 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                 else model.addStroke(Stroke(page, pen.color.toArgb(), pen.strokeWidth, path))
                             } }
                         }
-                    } else Box(Modifier.horizontalScroll(rememberScrollState(), !drawMode)) {
+                    } else Box(Modifier.horizontalScroll(wideX, !drawMode)) {
                         LazyColumn(
-                            Modifier.width(viewportWidth * zoom).fillMaxHeight(),
+                            Modifier.width(viewportWidth * zoom).fillMaxHeight().onGloballyPositioned { applyPending() },
                             state = list,
                             userScrollEnabled = !drawMode,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
