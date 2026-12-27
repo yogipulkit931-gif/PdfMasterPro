@@ -1,6 +1,13 @@
 package com.pdfmaster.pro.reader
 
+import android.app.Activity
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +55,20 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     var showPages by remember { mutableStateOf(false) }
     var showJump by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    var fullScreen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = fullScreen) { fullScreen = false }
+    DisposableEffect(fullScreen) {
+        val window = (context as? Activity)?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        if (fullScreen) {
+            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -56,7 +77,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
         }
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopAppBar(
+        if (!fullScreen) TopAppBar(
             title = { Text(ready?.name ?: "Reader", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
@@ -69,6 +90,18 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                         else Icon(Icons.Filled.FavoriteBorder, "Add bookmark")
                     }
                     IconButton(onClick = { showPages = true }) { Icon(Icons.AutoMirrored.Filled.List, "Pages") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            val item: @Composable (String, () -> Unit) -> Unit = { label, action ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
+                            }
+                            item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
+                            item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
+                            item("Full screen") { fullScreen = true }
+                            item("Document info") { showInfo = true }
+                        }
+                    }
                 }
             }
         )
@@ -77,6 +110,15 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             showPages = false
             showSearch = false
             scope.launch { list.scrollToItem(page) }
+        }
+        if (showInfo && ready != null) {
+            val size = remember { formatSize(fileSize(context, model.documentUri)) }
+            AlertDialog(
+                onDismissRequest = { showInfo = false },
+                title = { Text("Document info") },
+                text = { Text("Name: ${ready.name}\nPages: ${ready.pageCount}\nSize: $size") },
+                confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Close") } }
+            )
         }
         if (showSearch) ModalBottomSheet(onDismissRequest = { showSearch = false }) { SearchPanel(model, jump) }
         if (showJump && ready != null) JumpDialog(ready.pageCount, jump) { showJump = false }
@@ -106,7 +148,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 var zoom by remember { mutableFloatStateOf(1f) }
                 BoxWithConstraints(
                     Modifier.fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom = if (zoom > 1f) 1f else 2f }) }
+                        .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { zoom = if (zoom > 1f) 1f else 2f }) }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
