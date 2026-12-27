@@ -1,4 +1,6 @@
 # Status
+- 0.13.0: merge, split, organize pages; CI passed.
+- 0.14.0 (awaiting CI): images to PDF, PDF to PNG/JPEG.
 - 0.12.0: Save PDF copy; checked on device.
 - 0.13.0 (awaiting CI): merge, split by ranges, reorder/rotate/delete pages.
 - 0.11.0: shapes and signature; checked on device.

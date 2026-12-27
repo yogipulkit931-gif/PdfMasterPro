@@ -24,6 +24,7 @@ data class PickedPdf(val uri: Uri, val name: String)
 
 data class ToolsState(
     val merge: List<PickedPdf> = emptyList(),
+    val images: List<PickedPdf> = emptyList(),
     val source: PickedPdf? = null,
     val pages: List<PageEdit> = emptyList(),
     val pageCount: Int = 0,
@@ -63,6 +64,38 @@ class ToolsViewModel @Inject constructor(@ApplicationContext private val context
 
     suspend fun thumbnail(page: Int): Bitmap? = withContext(Dispatchers.IO) {
         runCatching { preview?.render(page, 160) { true } }.getOrNull()
+    }
+
+    fun addImages(uris: List<Uri>) = work { state.update { s -> s.copy(images = s.images + uris.map(::picked)) }; null }
+    fun setImages(list: List<PickedPdf>) = state.update { it.copy(images = list) }
+
+    fun makePdf(target: Uri, size: PageSize, margin: Float) = work {
+        val inputs = state.value.images.map { image -> { open(image.uri) } }
+        write(target) { imagesToPdf(inputs, size, margin, it) }
+        "PDF saved."
+    }
+
+    fun exportImages(folder: Uri, ranges: List<IntRange>, png: Boolean, width: Int) = work {
+        val source = checkNotNull(state.value.source)
+        val document = checkNotNull(preview)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+        val base = source.name.removeSuffix(".pdf")
+        val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val pages = ranges.flatten().distinct()
+        pages.forEach { page ->
+            val bitmap = checkNotNull(document.render(page, width) { true })
+            val target = checkNotNull(
+                DocumentsContract.createDocument(
+                    context.contentResolver, parent, if (png) "image/png" else "image/jpeg",
+                    "$base-page-${page + 1}.${if (png) "png" else "jpg"}"
+                )
+            )
+            checkNotNull(context.contentResolver.openOutputStream(target)).use {
+                check(bitmap.compress(format, 90, it))
+            }
+            bitmap.recycle()
+        }
+        "${pages.size} images saved."
     }
 
     fun merge(target: Uri) = work {
@@ -125,7 +158,7 @@ class ToolsViewModel @Inject constructor(@ApplicationContext private val context
             } catch (e: SecurityException) {
                 "A selected PDF is password protected or access was removed."
             } catch (e: Exception) {
-                "That did not work. Check that the PDFs open and there is free storage."
+                "That did not work. Check that the files open and there is free storage."
             } catch (e: OutOfMemoryError) {
                 "These PDFs are too large for this device."
             }

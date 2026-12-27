@@ -20,10 +20,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.pdfmaster.pro.pdf.PageEdit
+import com.pdfmaster.pro.pdf.PageSize
 import com.pdfmaster.pro.pdf.moved
 import com.pdfmaster.pro.pdf.parseRanges
 
-private enum class PdfTool(val title: String) { MERGE("Merge PDFs"), SPLIT("Split PDF"), PAGES("Organize pages") }
+private enum class PdfTool(val title: String) { MERGE("Merge PDFs"), SPLIT("Split PDF"), PAGES("Organize pages"), IMAGES("Images to PDF"), EXPORT("PDF to images") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +49,22 @@ fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
         val parsed = parseRanges(ranges, state.pageCount)
         if (folder != null && parsed != null) model.split(folder, parsed)
     }
+    var size by rememberSaveable { mutableStateOf(PageSize.A4) }
+    var margin by rememberSaveable { mutableStateOf(18f) }
+    var png by rememberSaveable { mutableStateOf(false) }
+    var high by rememberSaveable { mutableStateOf(false) }
+    val addImages = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        if (it.isNotEmpty()) model.addImages(it)
+    }
+    val saveImagesPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
+        if (it != null) model.makePdf(it, size, margin)
+    }
+    // Blank means every page.
+    fun exportRanges() = parseRanges(ranges.ifBlank { "1-${state.pageCount}" }, state.pageCount)
+    val exportFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        val parsed = exportRanges()
+        if (folder != null && parsed != null) model.exportImages(folder, parsed, png, if (high) 2160 else 1080)
+    }
     BackHandler(enabled = tool != null) { tool = null }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -67,6 +84,46 @@ fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.message?.let { Text(it) }
         when (current) {
+            PdfTool.IMAGES -> {
+                Button(onClick = { addImages.launch(arrayOf("image/*")) }, enabled = !state.busy) { Text("Add images") }
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(state.images) { i, file ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}. ${file.name}", Modifier.weight(1f))
+                            MoveButtons(i, state.images.size) { to -> model.setImages(state.images.moved(i, to)) }
+                            IconButton(onClick = { model.setImages(state.images.filterIndexed { n, _ -> n != i }) }) {
+                                Icon(Icons.Filled.Close, "Remove")
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PageSize.entries.forEach { s -> FilterChip(size == s, { size = s }, { Text(s.label) }) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("No margin" to 0f, "Small" to 18f, "Large" to 36f).forEach { (label, value) ->
+                        FilterChip(margin == value, { margin = value }, { Text(label) })
+                    }
+                }
+                Button(onClick = { saveImagesPdf.launch("images.pdf") }, enabled = !state.busy && state.images.isNotEmpty()) {
+                    Text("Create PDF")
+                }
+            }
+            PdfTool.EXPORT -> {
+                Button(onClick = { pickOne.launch(pdf) }, enabled = !state.busy) { Text("Choose PDF") }
+                state.source?.let {
+                    Text("${it.name} • ${state.pageCount} pages")
+                    OutlinedTextField(ranges, { r -> ranges = r }, label = { Text("Pages, e.g. 1-3 (blank = all)") }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(!png, { png = false }, { Text("JPEG") })
+                        FilterChip(png, { png = true }, { Text("PNG") })
+                        FilterChip(high, { high = !high }, { Text("High quality") })
+                    }
+                    Button(onClick = { exportFolder.launch(null) }, enabled = !state.busy && exportRanges() != null) {
+                        Text("Choose folder and export")
+                    }
+                }
+            }
             PdfTool.MERGE -> {
                 Button(onClick = { addMany.launch(pdf) }, enabled = !state.busy) { Text("Add PDFs") }
                 LazyColumn(Modifier.weight(1f)) {
