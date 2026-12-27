@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -112,14 +113,27 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             snapshotFlow { if (single) pager.currentPage else list.firstVisibleItemIndex }.collect(model::savePage)
         }
     }
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().background(MaterialTheme.colorScheme.background)) {
         if (!fullScreen) TopAppBar(
-            title = { Text(ready?.name ?: "Reader", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                navigationIconContentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            title = { Text(ready?.name ?: "Reader", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
                 if (ready != null) {
                     val current = if (single) pager.currentPage else list.firstVisibleItemIndex
-                    TextButton(onClick = { showJump = true }) { Text("${current + 1} / ${ready.pageCount}") }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        TextButton(onClick = { showJump = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
+                            Text("${current + 1} / ${ready.pageCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search") }
                     IconButton(onClick = { model.toggleBookmark(current) }) {
                         if (current in bookmarks) Icon(Icons.Filled.Favorite, "Remove bookmark")

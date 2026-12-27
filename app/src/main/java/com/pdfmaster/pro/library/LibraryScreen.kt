@@ -7,6 +7,8 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
@@ -20,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -98,13 +101,27 @@ fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, mo
     @Composable
     fun Entry(doc: RecentDoc) {
         var menu by remember { mutableStateOf(false) }
-        Card(Modifier.fillMaxWidth().clickable { onOpen(doc.uri) }) {
-            Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (doc.starred) Icon(Icons.Filled.Star, "Starred", Modifier.padding(end = 8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(doc.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("Page ${doc.page + 1}", style = MaterialTheme.typography.bodySmall)
+        Card(
+            modifier = Modifier.fillMaxWidth().clickable { onOpen(doc.uri) },
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        ) {
+            Row(Modifier.padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("PDF", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(doc.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Page ${doc.page + 1}  •  PDF document", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (doc.starred) Icon(Icons.Filled.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 2.dp))
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                     DropdownMenu(menu, { menu = false }) {
@@ -130,18 +147,43 @@ fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, mo
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Open PDF") }
-                message?.let { Text(it) }
-                if (!home) {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search files") }, singleLine = true)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (home) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) {
+                        Text("Your documents", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("Everything you need to read and manage PDFs.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("Open a document", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text("Choose a PDF from your device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Spacer(Modifier.height(5.dp))
+                                Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Open PDF") }
+                            }
+                            Text("PDF", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recent documents", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("${docs.size} ${if (docs.size == 1) "file" else "files"}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    Text("Your PDF library", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Open PDF") }
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search files") }, singleLine = true, shape = RoundedCornerShape(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(byName, { byName = !byName }, { Text("Sort by name") })
                         FilterChip(grid, { grid = !grid }, { Text("Grid") })
                     }
+                    Text("${docs.size} ${if (docs.size == 1) "document" else "documents"}", style = MaterialTheme.typography.titleMedium)
                 }
-                Text("${docs.size} documents")
-                if (main.isEmpty()) Text(emptyText)
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (main.isEmpty()) Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 18.dp))
             }
         }
         if (starred.isNotEmpty()) {
