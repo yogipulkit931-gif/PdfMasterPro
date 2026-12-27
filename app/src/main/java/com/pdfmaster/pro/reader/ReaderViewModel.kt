@@ -1,0 +1,86 @@
+package com.pdfmaster.pro.reader
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.LruCache
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.pdfmaster.pro.library.RecentDoc
+import com.pdfmaster.pro.library.RecentStore
+import com.pdfmaster.pro.pdf.PdfDocument
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface ReaderState {
+    data object Loading : ReaderState
+    data class Ready(val name: String, val pageCount: Int, val startPage: Int) : ReaderState
+    data class Failed(val message: String) : ReaderState
+}
+
+@HiltViewModel
+class ReaderViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val store: RecentStore,
+    handle: SavedStateHandle
+) : ViewModel() {
+    private val uri: String = checkNotNull(handle["uri"])
+    @Volatile private var document: PdfDocument? = null
+    @Volatile private var cleared = false
+    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private val mutableState = MutableStateFlow<ReaderState>(ReaderState.Loading)
+    val state = mutableState.asStateFlow()
+
+    init { viewModelScope.launch { mutableState.value = withContext(Dispatchers.IO) { open() } } }
+
+    private fun open(): ReaderState = try {
+        val parsed = Uri.parse(uri)
+        val descriptor = checkNotNull(context.contentResolver.openFileDescriptor(parsed, "r"))
+        try {
+            val pdf = PdfDocument(descriptor)
+            if (pdf.pageCount == 0) {
+                pdf.close()
+                ReaderState.Failed("This PDF has no pages.")
+            } else {
+                document = pdf
+                if (cleared) pdf.close()
+                val name = context.contentResolver
+                    .query(parsed, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Document"
+                val page = (store.find(uri)?.page ?: 0).coerceIn(0, pdf.pageCount - 1)
+                store.opened(RecentDoc(uri, name, page))
+                ReaderState.Ready(name, pdf.pageCount, page)
+            }
+        } catch (e: SecurityException) {
+            ReaderState.Failed("This PDF is password protected or uses unsupported encryption.")
+        }
+    } catch (e: Exception) {
+        ReaderState.Failed("Could not open this file. It may be damaged, moved, or access was removed.")
+    }
+
+    suspend fun page(index: Int, width: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val key = "$index:$width"
+        cache.get(key) ?: try {
+            document?.render(index, width) { isActive }?.also { cache.put(key, it) }
+        } catch (e: Exception) { null } catch (e: OutOfMemoryError) { cache.evictAll(); null }
+    }
+
+    fun savePage(page: Int) = store.setPage(uri, page)
+
+    override fun onCleared() {
+        cleared = true
+        thread { document?.close() }
+    }
+}

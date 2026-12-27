@@ -10,7 +10,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
+import android.net.Uri
 import com.pdfmaster.pro.BuildConfig
+import com.pdfmaster.pro.library.LibraryScreen
+import com.pdfmaster.pro.reader.ReaderScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -18,10 +21,12 @@ fun AppNavigation() {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val current = Destination.entries.firstOrNull { it.route == entry?.destination?.route } ?: Destination.HOME
+    val reading = entry?.destination?.route?.startsWith("reader") == true
     Scaffold(
-        topBar = { TopAppBar(title = { Text(current.label) }) },
+        contentWindowInsets = if (reading) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+        topBar = { if (!reading) TopAppBar(title = { Text(current.label) }) },
         bottomBar = {
-            NavigationBar {
+            if (!reading) NavigationBar {
                 Destination.entries.forEach { item ->
                     NavigationBarItem(
                         selected = item == current,
@@ -40,15 +45,21 @@ fun AppNavigation() {
         }
     ) { padding ->
         NavHost(nav, startDestination = Destination.HOME.route, modifier = Modifier.padding(padding)) {
+            composable("reader?uri={uri}") { ReaderScreen(onBack = { nav.popBackStack() }) }
             Destination.entries.forEach { item ->
                 composable(item.route) {
-                    Column(
-                        Modifier.fillMaxSize().padding(32.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(item.emptyText, textAlign = TextAlign.Center)
-                        if (item == Destination.SETTINGS) Text("Version ${BuildConfig.VERSION_NAME}")
+                    val open: (String) -> Unit = { nav.navigate("reader?uri=" + Uri.encode(it)) }
+                    when (item) {
+                        Destination.HOME -> LibraryScreen(5, item.emptyText, open)
+                        Destination.FILES -> LibraryScreen(50, item.emptyText, open)
+                        else -> Column(
+                            Modifier.fillMaxSize().padding(32.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(item.emptyText, textAlign = TextAlign.Center)
+                            if (item == Destination.SETTINGS) Text("Version ${BuildConfig.VERSION_NAME}")
+                        }
                     }
                 }
             }

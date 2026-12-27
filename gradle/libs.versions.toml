@@ -9,6 +9,7 @@ navigation = "2.8.5"
 junit = "4.13.2"
 
 [libraries]
+hilt-navigation = { module = "androidx.hilt:hilt-navigation-compose", version = "1.2.0" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-icons = { module = "androidx.compose.material:material-icons-core" }
