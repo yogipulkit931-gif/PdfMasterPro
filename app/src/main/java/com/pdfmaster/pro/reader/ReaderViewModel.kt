@@ -103,6 +103,11 @@ class ReaderViewModel @Inject constructor(
     val searchState = mutableSearch.asStateFlow()
     private var searchJob: Job? = null
 
+    fun clearSearch() {
+        searchJob?.cancel()
+        mutableSearch.value = SearchState()
+    }
+
     fun search(query: String) {
         searchJob?.cancel()
         val wanted = query.trim()

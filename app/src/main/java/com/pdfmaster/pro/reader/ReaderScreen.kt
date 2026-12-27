@@ -3,6 +3,10 @@ package com.pdfmaster.pro.reader
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import com.pdfmaster.pro.pdf.Box as MatchBox
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.verticalScroll
@@ -77,6 +81,8 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     var single by remember { mutableStateOf(model.singlePage) }
     var fitPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var rotation by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    val search by model.searchState.collectAsState()
+    val marks = remember(search.hits) { search.hits.associate { it.page to it.boxes } }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -190,7 +196,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                 Modifier.width(viewportWidth * zoom)
                                     .then(if (fitPage) Modifier.height(viewportHeight * zoom) else Modifier.heightIn(min = viewportHeight)),
                                 Alignment.Center
-                            ) { PdfPage(model, page, pixels, rotation, fitPage) }
+                            ) { PdfPage(model, page, pixels, rotation, fitPage, marks[page].orEmpty()) }
                         }
                     } else Box(Modifier.horizontalScroll(rememberScrollState())) {
                         LazyColumn(
@@ -198,7 +204,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                             state = list,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(s.pageCount) { PdfPage(model, it, pixels, rotation) }
+                            items(s.pageCount) { PdfPage(model, it, pixels, rotation, marks = marks[it].orEmpty()) }
                         }
                     }
                 }
@@ -221,6 +227,7 @@ private fun SearchPanel(model: ReaderViewModel, onJump: (Int) -> Unit) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { model.search(query) })
         )
+        TextButton(onClick = { query = ""; model.clearSearch() }) { Text("Clear search") }
         if (result.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
         result.message?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
         LazyColumn(Modifier.fillMaxWidth()) {
@@ -258,7 +265,7 @@ private fun JumpDialog(pageCount: Int, onJump: (Int) -> Unit, onDismiss: () -> U
 }
 
 @Composable
-private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: Int = 0, fitPage: Boolean = false) {
+private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: Int = 0, fitPage: Boolean = false, marks: List<MatchBox> = emptyList()) {
     var bitmap by remember(index) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(index) { mutableStateOf(false) }
     LaunchedEffect(index, width) {
@@ -275,7 +282,22 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: In
     if (image != null) {
         Image(
             image.asImageBitmap(), "Page ${index + 1}",
-            if (fitPage) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+            (if (fitPage) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).drawWithContent {
+                drawContent()
+                val scale = minOf(size.width / image.width, size.height / image.height)
+                val width = image.width * scale
+                val height = image.height * scale
+                val x = (size.width - width) / 2
+                val y = (size.height - height) / 2
+                marks.forEach {
+                    val box = it.rotated(rotation)
+                    drawRect(
+                        Color.Yellow.copy(alpha = 0.4f),
+                        Offset(x + box.left * width, y + box.top * height),
+                        Size((box.right - box.left) * width, (box.bottom - box.top) * height)
+                    )
+                }
+            },
             contentScale = if (fitPage) ContentScale.Fit else ContentScale.FillWidth
         )
     } else {
