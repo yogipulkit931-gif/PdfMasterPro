@@ -12,8 +12,8 @@ android {
         applicationId = "com.pdfmaster.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.14.0"
+        versionCode = 17
+        versionName = "0.15.0"
     }
     signingConfigs {
         // Fixed debug-only key so new debug builds install over old ones.
@@ -42,6 +42,7 @@ dependencies {
     implementation(libs.navigation.compose)
     implementation(libs.hilt.android)
     implementation(libs.pdfbox)
+    implementation(libs.scanner)
     implementation(libs.hilt.navigation)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)

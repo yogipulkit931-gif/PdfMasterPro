@@ -41,6 +41,17 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
         get() = prefs.getString("signature", "").orEmpty()
         set(value) = prefs.edit().putString("signature", value).apply()
 
+    private val themeState = MutableStateFlow(prefs.getInt("theme", 0))
+    /** 0 system, 1 light, 2 dark. */
+    val theme = themeState.asStateFlow()
+
+    fun setTheme(value: Int) {
+        themeState.value = value
+        prefs.edit().putInt("theme", value).apply()
+    }
+
+    fun clear() = save(emptyList())
+
     var singlePage: Boolean
         get() = prefs.getBoolean("singlePage", false)
         set(value) = prefs.edit().putBoolean("singlePage", value).apply()

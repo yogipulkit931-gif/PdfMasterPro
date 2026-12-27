@@ -1,4 +1,6 @@
 # Status
+- 0.15.0 (awaiting CI): compress, watermark, page numbers, passwords, text extract, blank PDF, scanner, settings.
+- Not done: image annotations, crop/duplicate pages, editing existing PDF text or objects, language and zoom defaults, UI and integration tests, signed release APK.
 - 0.13.0: merge, split, organize pages; CI passed.
 - 0.14.0 (awaiting CI): images to PDF, PDF to PNG/JPEG.
 - 0.12.0: Save PDF copy; checked on device.

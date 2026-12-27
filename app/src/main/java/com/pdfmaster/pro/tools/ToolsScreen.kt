@@ -24,7 +24,7 @@ import com.pdfmaster.pro.pdf.PageSize
 import com.pdfmaster.pro.pdf.moved
 import com.pdfmaster.pro.pdf.parseRanges
 
-private enum class PdfTool(val title: String) { MERGE("Merge PDFs"), SPLIT("Split PDF"), PAGES("Organize pages"), IMAGES("Images to PDF"), EXPORT("PDF to images") }
+private enum class PdfTool(val title: String) { MERGE("Merge PDFs"), SPLIT("Split PDF"), PAGES("Organize pages"), IMAGES("Images to PDF"), EXPORT("PDF to images"), MORE("More tools") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +70,7 @@ fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val current = tool
         if (current == null) {
+            ScanButton()
             PdfTool.entries.forEach { item ->
                 Card(onClick = { tool = item }, modifier = Modifier.fillMaxWidth()) {
                     Text(item.title, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
@@ -124,6 +125,7 @@ fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
                     }
                 }
             }
+            PdfTool.MORE -> MoreTools()
             PdfTool.MERGE -> {
                 Button(onClick = { addMany.launch(pdf) }, enabled = !state.busy) { Text("Add PDFs") }
                 LazyColumn(Modifier.weight(1f)) {
