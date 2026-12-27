@@ -135,6 +135,10 @@ class ReaderViewModel @Inject constructor(
 
     val documentUri: String get() = uri
 
+    var singlePage: Boolean
+        get() = store.singlePage
+        set(value) { store.singlePage = value }
+
     fun savePage(page: Int) = store.setPage(uri, page)
 
     override fun onCleared() {

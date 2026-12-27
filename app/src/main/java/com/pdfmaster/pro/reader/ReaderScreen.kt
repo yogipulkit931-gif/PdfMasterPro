@@ -2,6 +2,10 @@ package com.pdfmaster.pro.reader
 
 import android.app.Activity
 import android.graphics.Bitmap
+import android.graphics.Matrix
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.ui.platform.LocalContext
@@ -69,11 +73,18 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
         }
         onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
+    val pager = rememberPagerState(pageCount = { ready?.pageCount ?: 0 })
+    var single by remember { mutableStateOf(model.singlePage) }
+    var fitPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var rotation by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
-            if (!restored) { list.scrollToItem(ready.startPage); restored = true }
-            snapshotFlow { list.firstVisibleItemIndex }.collect(model::savePage)
+            if (!restored) {
+                if (single) pager.scrollToPage(ready.startPage) else list.scrollToItem(ready.startPage)
+                restored = true
+            }
+            snapshotFlow { if (single) pager.currentPage else list.firstVisibleItemIndex }.collect(model::savePage)
         }
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -82,7 +93,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
                 if (ready != null) {
-                    val current = list.firstVisibleItemIndex
+                    val current = if (single) pager.currentPage else list.firstVisibleItemIndex
                     TextButton(onClick = { showJump = true }) { Text("${current + 1} / ${ready.pageCount}") }
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search") }
                     IconButton(onClick = { model.toggleBookmark(current) }) {
@@ -98,6 +109,13 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                             }
                             item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
                             item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
+                            item(if (single) "Continuous scroll" else "Single page") {
+                                single = !single
+                                model.singlePage = single
+                                scope.launch { if (single) pager.scrollToPage(current) else list.scrollToItem(current) }
+                            }
+                            if (single) item(if (fitPage) "Fit width" else "Fit page") { fitPage = !fitPage }
+                            item("Rotate view") { rotation = (rotation + 90) % 360 }
                             item("Full screen") { fullScreen = true }
                             item("Document info") { showInfo = true }
                         }
@@ -109,7 +127,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             showJump = false
             showPages = false
             showSearch = false
-            scope.launch { list.scrollToItem(page) }
+            scope.launch { if (single) pager.scrollToPage(page) else list.scrollToItem(page) }
         }
         if (showInfo && ready != null) {
             val size = remember { formatSize(fileSize(context, model.documentUri)) }
@@ -165,13 +183,22 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                     val viewportWidth = maxWidth
                     // Sharper bitmap when zoomed, in steps, capped to limit memory.
                     val pixels = (constraints.maxWidth * if (zoom > 1.25f) 2 else 1).coerceAtMost(2048)
-                    Box(Modifier.horizontalScroll(rememberScrollState())) {
+                    val viewportHeight = maxHeight
+                    if (single) HorizontalPager(pager, Modifier.fillMaxSize(), pageSpacing = 8.dp) { page ->
+                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())) {
+                            Box(
+                                Modifier.width(viewportWidth * zoom)
+                                    .then(if (fitPage) Modifier.height(viewportHeight * zoom) else Modifier.heightIn(min = viewportHeight)),
+                                Alignment.Center
+                            ) { PdfPage(model, page, pixels, rotation, fitPage) }
+                        }
+                    } else Box(Modifier.horizontalScroll(rememberScrollState())) {
                         LazyColumn(
                             Modifier.width(viewportWidth * zoom).fillMaxHeight(),
                             state = list,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(s.pageCount) { PdfPage(model, it, pixels) }
+                            items(s.pageCount) { PdfPage(model, it, pixels, rotation) }
                         }
                     }
                 }
@@ -231,7 +258,7 @@ private fun JumpDialog(pageCount: Int, onJump: (Int) -> Unit, onDismiss: () -> U
 }
 
 @Composable
-private fun PdfPage(model: ReaderViewModel, index: Int, width: Int) {
+private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: Int = 0, fitPage: Boolean = false) {
     var bitmap by remember(index) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(index) { mutableStateOf(false) }
     LaunchedEffect(index, width) {
@@ -239,9 +266,18 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int) {
         if (result != null) bitmap = result
         failed = bitmap == null
     }
-    val image = bitmap
+    val image = remember(bitmap, rotation) {
+        bitmap?.let {
+            if (rotation == 0) it
+            else Bitmap.createBitmap(it, 0, 0, it.width, it.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
+        }
+    }
     if (image != null) {
-        Image(image.asImageBitmap(), "Page ${index + 1}", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+        Image(
+            image.asImageBitmap(), "Page ${index + 1}",
+            if (fitPage) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+            contentScale = if (fitPage) ContentScale.Fit else ContentScale.FillWidth
+        )
     } else {
         Box(Modifier.fillMaxWidth().aspectRatio(0.707f).background(Color.White), Alignment.Center) {
             if (failed) Text("Could not render page ${index + 1}", color = Color.Black) else CircularProgressIndicator()

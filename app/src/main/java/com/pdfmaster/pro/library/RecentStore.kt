@@ -20,6 +20,10 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
     fun setPage(uri: String, page: Int) =
         save(state.value.map { if (it.uri == uri) it.copy(page = page) else it })
 
+    var singlePage: Boolean
+        get() = prefs.getBoolean("singlePage", false)
+        set(value) = prefs.edit().putBoolean("singlePage", value).apply()
+
     fun bookmarks(uri: String): Set<Int> =
         prefs.getStringSet("bm:$uri", emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
 
