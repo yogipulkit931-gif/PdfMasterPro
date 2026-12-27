@@ -80,6 +80,12 @@ class ReaderViewModel @Inject constructor(
         drawing.value.change(drawing.value.strokes.mapNotNull { if (it === old) new else it })
     )
 
+    fun addStrokes(strokes: List<Stroke>) = edit(drawing.value.change(drawing.value.strokes + strokes))
+
+    var signature: String
+        get() = store.signature
+        set(value) { store.signature = value }
+
     fun undo() = edit(drawing.value.undo())
     fun redo() = edit(drawing.value.redo())
 

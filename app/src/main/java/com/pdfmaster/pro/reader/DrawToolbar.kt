@@ -15,8 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pdfmaster.pro.annotations.Shape
 
-enum class Tool { PEN, HIGHLIGHTER, ERASER, NOTE, TEXT }
+enum class Tool(val shape: Shape? = null) {
+    PEN, HIGHLIGHTER, ERASER, NOTE, TEXT,
+    RECTANGLE(Shape.RECTANGLE), OVAL(Shape.OVAL), LINE(Shape.LINE), ARROW(Shape.ARROW), SIGN
+}
 
 data class Pen(val tool: Tool = Tool.PEN, val rgb: Color = Color.Red, val width: Float = 0.005f) {
     val color get() = if (tool == Tool.HIGHLIGHTER) rgb.copy(alpha = 0.35f) else rgb
@@ -31,7 +35,7 @@ data class Pen(val tool: Tool = Tool.PEN, val rgb: Color = Color.Red, val width:
 @Composable
 fun DrawToolbar(
     pen: Pen, onPen: (Pen) -> Unit, canUndo: Boolean, canRedo: Boolean,
-    onUndo: () -> Unit, onRedo: () -> Unit, onDone: () -> Unit
+    onUndo: () -> Unit, onRedo: () -> Unit, onNewSignature: () -> Unit, onDone: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -72,6 +76,10 @@ fun DrawToolbar(
             }
             if (pen.tool == Tool.NOTE || pen.tool == Tool.TEXT) {
                 Text("Tap the page to add, or tap an item to edit it", style = MaterialTheme.typography.bodySmall)
+            }
+            if (pen.tool == Tool.SIGN) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Tap the page to place", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onNewSignature) { Text("New signature") }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -37,6 +37,10 @@ class RecentStore @Inject constructor(@ApplicationContext context: Context) {
         }
     }
 
+    var signature: String
+        get() = prefs.getString("signature", "").orEmpty()
+        set(value) = prefs.edit().putString("signature", value).apply()
+
     var singlePage: Boolean
         get() = prefs.getBoolean("singlePage", false)
         set(value) = prefs.edit().putBoolean("singlePage", value).apply()

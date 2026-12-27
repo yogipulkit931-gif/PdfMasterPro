@@ -10,6 +10,10 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
 import android.graphics.Matrix
+import com.pdfmaster.pro.annotations.decodeSignature
+import com.pdfmaster.pro.annotations.encodeSignature
+import com.pdfmaster.pro.annotations.placeSignature
+import com.pdfmaster.pro.annotations.shapePoints
 import android.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -107,8 +111,20 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     val strokes = remember(history.strokes) { history.strokes.groupBy { it.page } }
     BackHandler(enabled = drawMode) { drawMode = false }
     var editing by remember { mutableStateOf<Draft?>(null) }
+    var signing by remember { mutableStateOf(false) }
     fun handlePath(page: Int, path: List<Point>, aspect: Float) {
         when (pen.tool) {
+            Tool.RECTANGLE, Tool.OVAL, Tool.LINE, Tool.ARROW -> {
+                val shape = pen.tool.shape
+                if (shape != null && path.first() != path.last()) model.addStroke(
+                    Stroke(page, pen.color.toArgb(), pen.strokeWidth, shapePoints(shape, path.first(), path.last(), aspect))
+                )
+            }
+            Tool.SIGN -> {
+                val saved = decodeSignature(model.signature)
+                if (saved.isEmpty()) signing = true
+                else model.addStrokes(placeSignature(saved, path.first(), aspect).map { Stroke(page, pen.color.toArgb(), 0.003f, it) })
+            }
             Tool.ERASER -> model.erase(page, path, aspect)
             Tool.PEN, Tool.HIGHLIGHTER -> model.addStroke(Stroke(page, pen.color.toArgb(), pen.strokeWidth, path))
             Tool.NOTE, Tool.TEXT -> {
@@ -120,6 +136,10 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             }
         }
     }
+    if (signing) SignatureDialog(
+        onSave = { model.signature = encodeSignature(it); signing = false },
+        onDismiss = { signing = false }
+    )
     var reading by remember { mutableStateOf<Stroke?>(null) }
     editing?.let { draft ->
         TextDialog(
@@ -224,7 +244,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 }
             }
         }
-        if (drawMode) DrawToolbar(pen, { pen = it }, history.canUndo, history.canRedo, model::undo, model::redo) { drawMode = false }
+        if (drawMode) DrawToolbar(pen, { pen = it }, history.canUndo, history.canRedo, model::undo, model::redo, { signing = true }) { drawMode = false }
         when (val s = state) {
             ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is ReaderState.Failed -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(s.message) }
@@ -456,8 +476,14 @@ private fun PdfPage(model: ReaderViewModel, index: Int, width: Int, rotation: In
                     )
                 }
                 val pageWidth = if (rotation % 180 == 0) width else height
-                val preview = if (pen != null && (pen.tool == Tool.PEN || pen.tool == Tool.HIGHLIGHTER) && live.isNotEmpty())
-                    listOf(Stroke(index, pen.color.toArgb(), pen.strokeWidth, live)) else emptyList()
+                val shape = pen?.tool?.shape
+                val preview = if (pen != null && live.isNotEmpty() &&
+                    (shape != null || pen.tool == Tool.PEN || pen.tool == Tool.HIGHLIGHTER)
+                ) {
+                    val aspect = if (rotation % 180 == 0) height / width else width / height
+                    val points = if (shape == null) live else shapePoints(shape, live.first(), live.last(), aspect)
+                    listOf(Stroke(index, pen.color.toArgb(), pen.strokeWidth, points))
+                } else emptyList()
                 (ink + preview).forEach { stroke ->
                     val points = stroke.points.map {
                         val p = it.rotated(rotation)

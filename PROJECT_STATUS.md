@@ -1,4 +1,6 @@
 # Status
+- 0.10.0: notes and text boxes; CI passed and checked on device.
+- 0.11.0 (awaiting CI): rectangle, oval, line, arrow, signature. Images not yet.
 - 0.10.0 (awaiting CI): text notes and text boxes, stored in the app only. Launcher icon cleaned up.
 - Phase 1: CI build passed; APK installed.
 - 0.2.0: CI passed and checked on device.
