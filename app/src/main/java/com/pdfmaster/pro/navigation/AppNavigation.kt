@@ -16,6 +16,7 @@ import androidx.navigation.compose.*
 import com.pdfmaster.pro.BuildConfig
 import com.pdfmaster.pro.library.LibraryScreen
 import com.pdfmaster.pro.reader.ReaderScreen
+import com.pdfmaster.pro.tools.ToolsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +98,7 @@ fun AppNavigation() {
                     when (item) {
                         Destination.HOME -> LibraryScreen(true, item.emptyText, open)
                         Destination.FILES -> LibraryScreen(false, item.emptyText, open)
+                        Destination.TOOLS -> ToolsScreen()
                         else -> Column(
                             Modifier.fillMaxSize().padding(32.dp),
                             verticalArrangement = Arrangement.Center,

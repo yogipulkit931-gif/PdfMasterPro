@@ -1,4 +1,6 @@
 # Status
+- 0.12.0: Save PDF copy; checked on device.
+- 0.13.0 (awaiting CI): merge, split by ranges, reorder/rotate/delete pages.
 - 0.11.0: shapes and signature; checked on device.
 - 0.12.0 (awaiting CI): save annotations into a new PDF copy. Text boxes become pictures there.
 - 0.10.0: notes and text boxes; CI passed and checked on device.

@@ -1,0 +1,140 @@
+package com.pdfmaster.pro.tools
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.pdfmaster.pro.pdf.PageEdit
+import com.pdfmaster.pro.pdf.moved
+import com.pdfmaster.pro.pdf.parseRanges
+
+private enum class PdfTool(val title: String) { MERGE("Merge PDFs"), SPLIT("Split PDF"), PAGES("Organize pages") }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
+    val state by model.state.collectAsState()
+    var tool by rememberSaveable { mutableStateOf<PdfTool?>(null) }
+    var ranges by rememberSaveable { mutableStateOf("") }
+    val pdf = arrayOf("application/pdf")
+    val addMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+        if (it.isNotEmpty()) model.addToMerge(it)
+    }
+    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) model.choose(it)
+    }
+    val saveMerge = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
+        if (it != null) model.merge(it)
+    }
+    val savePages = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
+        if (it != null) model.saveOrganized(it)
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        val parsed = parseRanges(ranges, state.pageCount)
+        if (folder != null && parsed != null) model.split(folder, parsed)
+    }
+    BackHandler(enabled = tool != null) { tool = null }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val current = tool
+        if (current == null) {
+            PdfTool.entries.forEach { item ->
+                Card(onClick = { tool = item }, modifier = Modifier.fillMaxWidth()) {
+                    Text(item.title, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(current.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { tool = null }) { Text("All tools") }
+        }
+        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.message?.let { Text(it) }
+        when (current) {
+            PdfTool.MERGE -> {
+                Button(onClick = { addMany.launch(pdf) }, enabled = !state.busy) { Text("Add PDFs") }
+                LazyColumn(Modifier.weight(1f)) {
+                    itemsIndexed(state.merge) { i, file ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}. ${file.name}", Modifier.weight(1f))
+                            MoveButtons(i, state.merge.size) { to -> model.setMerge(state.merge.moved(i, to)) }
+                            IconButton(onClick = { model.setMerge(state.merge.filterIndexed { n, _ -> n != i }) }) {
+                                Icon(Icons.Filled.Close, "Remove")
+                            }
+                        }
+                    }
+                }
+                Button(onClick = { saveMerge.launch("merged.pdf") }, enabled = !state.busy && state.merge.size > 1) {
+                    Text("Merge and save")
+                }
+            }
+            PdfTool.SPLIT -> {
+                Button(onClick = { pickOne.launch(pdf) }, enabled = !state.busy) { Text("Choose PDF") }
+                state.source?.let {
+                    Text("${it.name} • ${state.pageCount} pages")
+                    OutlinedTextField(ranges, { r -> ranges = r }, label = { Text("Ranges, e.g. 1-3, 4-6, 9") }, singleLine = true)
+                    Text("Each range becomes a separate PDF.")
+                    Button(
+                        onClick = { pickFolder.launch(null) },
+                        enabled = !state.busy && parseRanges(ranges, state.pageCount) != null
+                    ) { Text("Choose folder and split") }
+                }
+            }
+            PdfTool.PAGES -> {
+                Button(onClick = { pickOne.launch(pdf) }, enabled = !state.busy) { Text("Choose PDF") }
+                state.source?.let { Text(it.name) }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(state.pages, key = { _, p -> "${state.source?.uri}:${p.source}" }) { i, page ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Thumbnail(model, page)
+                            Text("Page ${page.source + 1}", Modifier.weight(1f).padding(start = 8.dp))
+                            MoveButtons(i, state.pages.size) { to -> model.setPages(state.pages.moved(i, to)) }
+                            IconButton(onClick = {
+                                model.setPages(state.pages.map { if (it == page) it.copy(turn = (it.turn + 90) % 360) else it })
+                            }) { Icon(Icons.Filled.Refresh, "Rotate") }
+                            IconButton(onClick = { model.setPages(state.pages - page) }, enabled = state.pages.size > 1) {
+                                Icon(Icons.Filled.Delete, "Delete page")
+                            }
+                        }
+                    }
+                }
+                if (state.source != null) Button(onClick = { savePages.launch("edited.pdf") }, enabled = !state.busy) {
+                    Text("Save copy")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveButtons(index: Int, size: Int, onMove: (Int) -> Unit) {
+    IconButton(onClick = { onMove(index - 1) }, enabled = index > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move up") }
+    IconButton(onClick = { onMove(index + 1) }, enabled = index < size - 1) { Icon(Icons.Filled.KeyboardArrowDown, "Move down") }
+}
+
+@Composable
+private fun Thumbnail(model: ToolsViewModel, page: PageEdit) {
+    var bitmap by remember(page.source) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(page.source) { bitmap = model.thumbnail(page.source) }
+    Box(Modifier.size(56.dp), Alignment.Center) {
+        bitmap?.let {
+            Image(it.asImageBitmap(), null, Modifier.fillMaxSize().rotate(page.turn.toFloat()))
+        }
+    }
+}
