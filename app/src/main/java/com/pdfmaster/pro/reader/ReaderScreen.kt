@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
 import android.graphics.Matrix
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.pdfmaster.pro.annotations.decodeSignature
 import com.pdfmaster.pro.annotations.encodeSignature
 import com.pdfmaster.pro.annotations.placeSignature
@@ -161,6 +163,18 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             confirmButton = { TextButton(onClick = { reading = null }) { Text("Close") } }
         )
     }
+    val exportStatus by model.exportStatus.collectAsState()
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) {
+        if (it != null) model.export(it)
+    }
+    exportStatus?.let {
+        AlertDialog(
+            onDismissRequest = model::dismissExport,
+            title = { Text("Save PDF copy") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = model::dismissExport) { Text("OK") } }
+        )
+    }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -192,6 +206,10 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                 DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
                             }
                             item("Draw") { drawMode = true }
+                            if (history.strokes.isNotEmpty()) item("Save PDF copy") {
+                                val base = ready.name.removeSuffix(".pdf").removeSuffix(".PDF")
+                                runCatching { saver.launch("$base-annotated.pdf") }
+                            }
                             item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
                             item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
                             item(if (single) "Continuous scroll" else "Single page") {

@@ -86,7 +86,7 @@ fun DrawToolbar(
                 TextButton(onClick = onUndo, enabled = canUndo) { Text("Undo") }
                 TextButton(onClick = onRedo, enabled = canRedo) { Text("Redo") }
                 Spacer(Modifier.weight(1f))
-                Text("Changes stay in this app", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Use Save PDF copy to share", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

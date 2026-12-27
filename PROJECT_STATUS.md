@@ -1,4 +1,6 @@
 # Status
+- 0.11.0: shapes and signature; checked on device.
+- 0.12.0 (awaiting CI): save annotations into a new PDF copy. Text boxes become pictures there.
 - 0.10.0: notes and text boxes; CI passed and checked on device.
 - 0.11.0 (awaiting CI): rectangle, oval, line, arrow, signature. Images not yet.
 - 0.10.0 (awaiting CI): text notes and text boxes, stored in the app only. Launcher icon cleaned up.

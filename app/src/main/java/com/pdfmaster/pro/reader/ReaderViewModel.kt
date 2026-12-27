@@ -17,6 +17,8 @@ import com.pdfmaster.pro.library.RecentDoc
 import com.pdfmaster.pro.library.RecentStore
 import com.pdfmaster.pro.library.toggle
 import com.pdfmaster.pro.pdf.PdfDocument
+import com.pdfmaster.pro.pdf.RestrictedPdfException
+import com.pdfmaster.pro.pdf.exportAnnotated
 import com.pdfmaster.pro.pdf.SearchHit
 import com.pdfmaster.pro.pdf.searchPdf
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -85,6 +87,47 @@ class ReaderViewModel @Inject constructor(
     var signature: String
         get() = store.signature
         set(value) { store.signature = value }
+
+    private val mutableExport = MutableStateFlow<String?>(null)
+    val exportStatus = mutableExport.asStateFlow()
+    fun dismissExport() { mutableExport.value = null }
+
+    fun export(target: Uri) {
+        // The original must never be overwritten.
+        if (target.toString() == uri) {
+            mutableExport.value = "Choose a new file name. The original is kept unchanged."
+            return
+        }
+        val items = drawing.value.strokes
+        mutableExport.value = "Saving…"
+        viewModelScope.launch(Dispatchers.IO) {
+            val temp = java.io.File.createTempFile("export", ".pdf", context.cacheDir)
+            mutableExport.value = try {
+                PDFBoxResourceLoader.init(context)
+                checkNotNull(context.contentResolver.openInputStream(Uri.parse(uri))).use { exportAnnotated(it, items, temp) }
+                checkNotNull(context.contentResolver.openOutputStream(target, "wt")).use { out ->
+                    temp.inputStream().use { it.copyTo(out) }
+                }
+                "Saved. The original PDF is unchanged."
+            } catch (e: RestrictedPdfException) {
+                discard(target)
+                "This PDF has security restrictions, so a copy with annotations cannot be made."
+            } catch (e: Exception) {
+                discard(target)
+                "Could not save the PDF. Check free storage and try again."
+            } catch (e: OutOfMemoryError) {
+                discard(target)
+                "This PDF is too large to save on this device."
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    // Removes the empty file the picker created.
+    private fun discard(target: Uri) {
+        runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, target) }
+    }
 
     fun undo() = edit(drawing.value.undo())
     fun redo() = edit(drawing.value.redo())
