@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,11 +25,15 @@ import com.pdfmaster.pro.pdf.PageSize
 import com.pdfmaster.pro.pdf.moved
 import com.pdfmaster.pro.pdf.parseRanges
 
-private enum class PdfTool(val title: String) { MERGE("Merge PDFs"), SPLIT("Split PDF"), PAGES("Organize pages"), IMAGES("Images to PDF"), EXPORT("PDF to images"), MORE("More tools") }
+private enum class PdfTool(val title: String, val icon: ImageVector) {
+    MERGE("Merge PDFs", Icons.Filled.AddCircle), SPLIT("Split PDF", Icons.Filled.ExitToApp),
+    PAGES("Organize pages", Icons.Filled.Menu), IMAGES("Images to PDF", Icons.Filled.AccountBox),
+    EXPORT("PDF to images", Icons.Filled.Share), MORE("More tools", Icons.Filled.Build)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
+fun ToolsScreen(requested: String? = null, onRequestHandled: () -> Unit = {}, model: ToolsViewModel = hiltViewModel()) {
     val state by model.state.collectAsState()
     var tool by rememberSaveable { mutableStateOf<PdfTool?>(null) }
     var ranges by rememberSaveable { mutableStateOf("") }
@@ -65,15 +70,28 @@ fun ToolsScreen(model: ToolsViewModel = hiltViewModel()) {
         val parsed = exportRanges()
         if (folder != null && parsed != null) model.exportImages(folder, parsed, png, if (high) 2160 else 1080)
     }
+    LaunchedEffect(requested) {
+        if (requested != null) {
+            tool = PdfTool.entries.firstOrNull { it.name == requested }
+            onRequestHandled()
+        }
+    }
     BackHandler(enabled = tool != null) { tool = null }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val current = tool
         if (current == null) {
             ScanButton()
-            PdfTool.entries.forEach { item ->
-                Card(onClick = { tool = item }, modifier = Modifier.fillMaxWidth()) {
-                    Text(item.title, Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
+            PdfTool.entries.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { item ->
+                        Card(onClick = { tool = item }, modifier = Modifier.weight(1f).height(112.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(item.icon, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(item.title, style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
+                    }
                 }
             }
             return@Column

@@ -6,7 +6,17 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import com.pdfmaster.pro.pdf.PdfDocument
+import com.pdfmaster.pro.tools.ScanButton
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
@@ -42,6 +52,15 @@ class LibraryViewModel @Inject constructor(
     val docs = store.docs
     val message = MutableStateFlow<String?>(null)
 
+    private val thumbs = LruCache<String, Bitmap>(40)
+
+    suspend fun thumbnail(uri: String): Bitmap? = withContext(Dispatchers.IO) {
+        thumbs.get(uri) ?: runCatching {
+            val document = PdfDocument(checkNotNull(context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")))
+            try { document.render(0, 180) { true } } finally { document.close() }
+        }.getOrNull()?.also { thumbs.put(uri, it) }
+    }
+
     fun star(doc: RecentDoc) = store.toggleStar(doc.uri)
 
     fun remove(doc: RecentDoc) {
@@ -73,7 +92,7 @@ class LibraryViewModel @Inject constructor(
 }
 
 @Composable
-fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, model: LibraryViewModel = hiltViewModel()) {
+fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, onTool: (String) -> Unit = {}, model: LibraryViewModel = hiltViewModel()) {
     val docs by model.docs.collectAsState()
     val message by model.message.collectAsState()
     val context = LocalContext.current
@@ -92,15 +111,18 @@ fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, mo
             onOpen(uri.toString())
         }
     }
-    val starred = if (home) docs.filter { it.starred } else emptyList()
-    val main = if (home) docs.take(5) else arrange(docs, query, byName)
+    val starred = if (home && !searching) docs.filter { it.starred } else emptyList()
+    val searching = query.isNotBlank()
+    val latest = if (home && !searching) docs.firstOrNull() else null
+    val main = if (home && !searching) docs.drop(1).take(5) else arrange(docs, query, byName)
 
     @Composable
     fun Entry(doc: RecentDoc) {
         var menu by remember { mutableStateOf(false) }
         Card(Modifier.fillMaxWidth().clickable { onOpen(doc.uri) }) {
             Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (doc.starred) Icon(Icons.Filled.Star, "Starred", Modifier.padding(end = 8.dp))
+                Cover(model, doc.uri, Modifier.padding(end = 12.dp).size(48.dp, 62.dp))
+                if (doc.starred) Icon(Icons.Filled.Star, "Starred", Modifier.padding(end = 8.dp), MaterialTheme.colorScheme.secondary)
                 Column(Modifier.weight(1f)) {
                     Text(doc.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("Page ${doc.page + 1}", style = MaterialTheme.typography.bodySmall)
@@ -131,17 +153,43 @@ fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, mo
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                Button(onClick = { picker.launch(arrayOf("application/pdf")) }) { Text("Open PDF") }
+                OutlinedTextField(
+                    query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text("Search your PDFs") }, shape = MaterialTheme.shapes.large
+                )
+                Button(onClick = { picker.launch(arrayOf("application/pdf")) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Open PDF") }
                 message?.let { Text(it) }
+                if (home && !searching) {
+                    ScanButton()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Merge" to "MERGE", "Split" to "SPLIT", "Images" to "IMAGES", "All tools" to "").forEach { (label, key) ->
+                            AssistChip(onClick = { onTool(key) }, label = { Text(label) })
+                        }
+                    }
+                    latest?.let { doc ->
+                        Card(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable { onOpen(doc.uri) },
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                        ) {
+                            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Cover(model, doc.uri, Modifier.size(72.dp, 96.dp))
+                                Column(Modifier.padding(start = 16.dp)) {
+                                    Text("Continue reading", style = MaterialTheme.typography.labelLarge)
+                                    Text(doc.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("Page ${doc.page + 1}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
                 if (!home) {
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search files") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(byName, { byName = !byName }, { Text("Sort by name") })
                         FilterChip(grid, { grid = !grid }, { Text("Grid") })
                     }
                 }
                 Text("${docs.size} documents")
-                if (main.isEmpty()) Text(emptyText)
+                if (main.isEmpty() && latest == null) Text(if (searching) "No matching files" else emptyText)
             }
         }
         if (starred.isNotEmpty()) {
@@ -181,5 +229,16 @@ fun LibraryScreen(home: Boolean, emptyText: String, onOpen: (String) -> Unit, mo
             confirmButton = { TextButton(onClick = { model.delete(doc); deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun Cover(model: LibraryViewModel, uri: String, modifier: Modifier) {
+    var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(uri) { bitmap = model.thumbnail(uri) }
+    Box(modifier.background(Color.White), Alignment.Center) {
+        val image = bitmap
+        if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        else Text("PDF", color = Color.Gray)
     }
 }

@@ -1,4 +1,6 @@
 # Status
+- 0.15.0: tools, scanner, settings; CI passed.
+- 0.16.0 (awaiting CI): UI redesign (fixed red palette, home with thumbnails, tool grid, reader bottom bar).
 - 0.15.0 (awaiting CI): compress, watermark, page numbers, passwords, text extract, blank PDF, scanner, settings.
 - Not done: image annotations, crop/duplicate pages, editing existing PDF text or objects, language and zoom defaults, UI and integration tests, signed release APK.
 - 0.13.0: merge, split, organize pages; CI passed.

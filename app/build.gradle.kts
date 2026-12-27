@@ -12,8 +12,8 @@ android {
         applicationId = "com.pdfmaster.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.15.0"
+        versionCode = 18
+        versionName = "0.16.0"
     }
     signingConfigs {
         // Fixed debug-only key so new debug builds install over old ones.

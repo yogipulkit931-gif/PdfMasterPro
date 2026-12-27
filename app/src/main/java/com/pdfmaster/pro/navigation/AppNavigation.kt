@@ -6,6 +6,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +26,7 @@ import com.pdfmaster.pro.settings.SettingsScreen
 @Composable
 fun AppNavigation() {
     val nav = rememberNavController()
+    var requestedTool by rememberSaveable { mutableStateOf<String?>(null) }
     val entry by nav.currentBackStackEntryAsState()
     val current = Destination.entries.firstOrNull { it.route == entry?.destination?.route } ?: Destination.HOME
     val reading = entry?.destination?.route?.startsWith("reader") == true
@@ -97,9 +101,16 @@ fun AppNavigation() {
                 composable(item.route) {
                     val open: (String) -> Unit = { nav.navigate("reader?uri=" + Uri.encode(it)) }
                     when (item) {
-                        Destination.HOME -> LibraryScreen(true, item.emptyText, open)
+                        Destination.HOME -> LibraryScreen(true, item.emptyText, open, onTool = { key ->
+                            requestedTool = key
+                            nav.navigate(Destination.TOOLS.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        })
                         Destination.FILES -> LibraryScreen(false, item.emptyText, open)
-                        Destination.TOOLS -> ToolsScreen()
+                        Destination.TOOLS -> ToolsScreen(requestedTool) { requestedTool = null }
                         Destination.SETTINGS -> SettingsScreen()
                         else -> Column(
                             Modifier.fillMaxSize().padding(32.dp),

@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
 import android.graphics.Matrix
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.pdfmaster.pro.annotations.decodeSignature
@@ -192,37 +194,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             actions = {
                 if (ready != null) {
                     val current = if (single) pager.currentPage else list.firstVisibleItemIndex
-                    TextButton(onClick = { showJump = true }) { Text("${current + 1} / ${ready.pageCount}") }
-                    IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search") }
-                    IconButton(onClick = { model.toggleBookmark(current) }) {
-                        if (current in bookmarks) Icon(Icons.Filled.Favorite, "Remove bookmark")
-                        else Icon(Icons.Filled.FavoriteBorder, "Add bookmark")
-                    }
-                    IconButton(onClick = { showPages = true }) { Icon(Icons.AutoMirrored.Filled.List, "Pages") }
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            val item: @Composable (String, () -> Unit) -> Unit = { label, action ->
-                                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
-                            }
-                            item("Draw") { drawMode = true }
-                            if (history.strokes.isNotEmpty()) item("Save PDF copy") {
-                                val base = ready.name.removeSuffix(".pdf").removeSuffix(".PDF")
-                                runCatching { saver.launch("$base-annotated.pdf") }
-                            }
-                            item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
-                            item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
-                            item(if (single) "Continuous scroll" else "Single page") {
-                                single = !single
-                                model.singlePage = single
-                                scope.launch { if (single) pager.scrollToPage(current) else list.scrollToItem(current) }
-                            }
-                            if (single) item(if (fitPage) "Fit width" else "Fit page") { fitPage = !fitPage }
-                            item("Rotate view") { rotation = (rotation + 90) % 360 }
-                            item("Full screen") { fullScreen = true }
-                            item("Document info") { showInfo = true }
-                        }
-                    }
+                    FilledTonalButton(onClick = { showJump = true }, Modifier.padding(end = 8.dp)) { Text("${current + 1} / ${ready.pageCount}") }
                 }
             }
         )
@@ -263,6 +235,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             }
         }
         if (drawMode) DrawToolbar(pen, { pen = it }, history.canUndo, history.canRedo, model::undo, model::redo, { signing = true }) { drawMode = false }
+        Box(Modifier.weight(1f)) {
         when (val s = state) {
             ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             is ReaderState.Failed -> Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) { Text(s.message) }
@@ -383,10 +356,56 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 }
             }
         }
+        }
+        if (ready != null && !fullScreen && !drawMode) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            val current = if (single) pager.currentPage else list.firstVisibleItemIndex
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                BarAction(Icons.Filled.Search, "Search") { showSearch = true }
+                BarAction(Icons.AutoMirrored.Filled.List, "Pages") { showPages = true }
+                BarAction(
+                    if (current in bookmarks) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Bookmark"
+                ) { model.toggleBookmark(current) }
+                BarAction(Icons.Filled.Edit, "Draw") { drawMode = true }
+                    Box {
+                        BarAction(Icons.Filled.MoreVert, "More") { menu = true }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            val item: @Composable (String, () -> Unit) -> Unit = { label, action ->
+                                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
+                            }
+                            if (history.strokes.isNotEmpty()) item("Save PDF copy") {
+                                val base = ready.name.removeSuffix(".pdf").removeSuffix(".PDF")
+                                runCatching { saver.launch("$base-annotated.pdf") }
+                            }
+                            item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
+                            item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
+                            item(if (single) "Continuous scroll" else "Single page") {
+                                single = !single
+                                model.singlePage = single
+                                scope.launch { if (single) pager.scrollToPage(current) else list.scrollToItem(current) }
+                            }
+                            if (single) item(if (fitPage) "Fit width" else "Fit page") { fitPage = !fitPage }
+                            item("Rotate view") { rotation = (rotation + 90) % 360 }
+                            item("Full screen") { fullScreen = true }
+                            item("Document info") { showInfo = true }
+                        }
+                    }
+            }
+        }
     }
 }
 
 private data class Draft(val existing: Stroke?, val item: Stroke)
+
+@Composable
+private fun BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier.clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, null)
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
 
 @Composable
 private fun TextDialog(draft: Draft, onSave: (String) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
