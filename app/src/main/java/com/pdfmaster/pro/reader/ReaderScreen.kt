@@ -26,15 +26,12 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -115,34 +112,20 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
             snapshotFlow { if (single) pager.currentPage else list.firstVisibleItemIndex }.collect(model::savePage)
         }
     }
-    Column(Modifier.fillMaxSize().navigationBarsPadding().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         if (!fullScreen) TopAppBar(
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-                titleContentColor = MaterialTheme.colorScheme.onSurface,
-                actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                navigationIconContentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            title = { Text(ready?.name ?: "Reader", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+            title = { Text(ready?.name ?: "Reader", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
             actions = {
                 if (ready != null) {
                     val current = if (single) pager.currentPage else list.firstVisibleItemIndex
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        TextButton(onClick = { showJump = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-                            Text("${current + 1} / ${ready.pageCount}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    IconButton(onClick = { runCatching { sharePdf(context, model.documentUri, ready.name) } }) {
-                        Icon(Icons.Filled.Share, "Share")
-                    }
-                    IconButton(onClick = { model.toggleBookmark(current) }) {
-                        Icon(Icons.Filled.Star, "Bookmark")
-                    }
+                    TextButton(onClick = { showJump = true }) { Text("${current + 1} / ${ready.pageCount}") }
                     IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search") }
+                    IconButton(onClick = { model.toggleBookmark(current) }) {
+                        if (current in bookmarks) Icon(Icons.Filled.Favorite, "Remove bookmark")
+                        else Icon(Icons.Filled.FavoriteBorder, "Add bookmark")
+                    }
+                    IconButton(onClick = { showPages = true }) { Icon(Icons.AutoMirrored.Filled.List, "Pages") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -150,8 +133,6 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                                 DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
                             }
                             item("Draw") { drawMode = true }
-                            item(if (current in bookmarks) "Remove bookmark" else "Add bookmark") { model.toggleBookmark(current) }
-                            item("Page thumbnails") { showPages = true }
                             item("Share") { runCatching { sharePdf(context, model.documentUri, ready.name) } }
                             item("Print") { runCatching { printPdf(context, model.documentUri, ready.name, ready.pageCount) } }
                             item(if (single) "Continuous scroll" else "Single page") {
@@ -259,7 +240,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                     if (factor == 1f) applyPending() // no new layout will happen
                 }
                 BoxWithConstraints(
-                    Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                    Modifier.fillMaxSize().clipToBounds()
                         .pointerInput(Unit) { detectTapGestures(onTap = { fullScreen = false }, onDoubleTap = { if (!drawMode) zoomTo(if (zoom > 1f) 1f else 2f, it, it) }) }
                         .pointerInput(Unit) {
                             awaitEachGesture {
@@ -327,49 +308,6 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                             }
                             }
                         }
-                    }
-                }
-            }
-        }
-        if (ready != null && !fullScreen) {
-            val currentPage = if (single) pager.currentPage else list.firstVisibleItemIndex
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 5.dp,
-                shadowElevation = 8.dp
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        Modifier.weight(1f).clickable { drawMode = !drawMode }.padding(vertical = 7.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Filled.Star, contentDescription = "Annotate", tint = if (drawMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Annotate", style = MaterialTheme.typography.labelSmall, color = if (drawMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                    Column(
-                        Modifier.weight(1f).clickable { showPages = true }.padding(vertical = 7.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Pages", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Pages", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Column(
-                        Modifier.weight(1f).clickable { model.toggleBookmark(currentPage) }.padding(vertical = 7.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Filled.Star, contentDescription = "Bookmark", tint = if (currentPage in bookmarks) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Bookmark", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Column(
-                        Modifier.weight(1f).clickable { menu = true }.padding(vertical = 7.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "More tools", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("More", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
