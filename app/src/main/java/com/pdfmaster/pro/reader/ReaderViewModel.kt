@@ -12,6 +12,13 @@ import com.pdfmaster.pro.library.RecentDoc
 import com.pdfmaster.pro.library.RecentStore
 import com.pdfmaster.pro.library.toggle
 import com.pdfmaster.pro.pdf.PdfDocument
+import com.pdfmaster.pro.pdf.SearchHit
+import com.pdfmaster.pro.pdf.searchPdf
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -22,6 +29,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+data class SearchState(
+    val hits: List<SearchHit> = emptyList(),
+    val running: Boolean = false,
+    val message: String? = null
+)
 
 sealed interface ReaderState {
     data object Loading : ReaderState
@@ -84,6 +97,40 @@ class ReaderViewModel @Inject constructor(
     fun toggleBookmark(page: Int) {
         mutableBookmarks.value = toggle(mutableBookmarks.value, page)
         store.saveBookmarks(uri, mutableBookmarks.value)
+    }
+
+    private val mutableSearch = MutableStateFlow(SearchState())
+    val searchState = mutableSearch.asStateFlow()
+    private var searchJob: Job? = null
+
+    fun search(query: String) {
+        searchJob?.cancel()
+        val wanted = query.trim()
+        if (wanted.isEmpty()) return
+        mutableSearch.value = SearchState(running = true)
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val message = try {
+                PDFBoxResourceLoader.init(context)
+                val input = checkNotNull(context.contentResolver.openInputStream(Uri.parse(uri)))
+                val hasText = input.use { stream ->
+                    searchPdf(stream, wanted, { ensureActive() }) { hit ->
+                        ensureActive()
+                        mutableSearch.update { it.copy(hits = it.hits + hit) }
+                    }
+                }
+                if (hasText) null else "No searchable text. This may be a scanned PDF."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Search is not possible for this PDF."
+            } catch (e: OutOfMemoryError) {
+                "This PDF is too large to search on this device."
+            }
+            ensureActive()
+            mutableSearch.update {
+                it.copy(running = false, message = message ?: if (it.hits.isEmpty()) "No matches" else null)
+            }
+        }
     }
 
     fun savePage(page: Int) = store.setPage(uri, page)

@@ -12,8 +12,8 @@ android {
         applicationId = "com.pdfmaster.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
     signingConfigs {
         // Fixed debug-only key so new debug builds install over old ones.
@@ -23,9 +23,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+    packaging { resources { excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF" } }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -40,6 +41,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.navigation.compose)
     implementation(libs.hilt.android)
+    implementation(libs.pdfbox)
     implementation(libs.hilt.navigation)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)

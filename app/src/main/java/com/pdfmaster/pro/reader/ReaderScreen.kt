@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.automirrored.filled.List
@@ -44,6 +47,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
     val scope = rememberCoroutineScope()
     var showPages by remember { mutableStateOf(false) }
     var showJump by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
     var restored by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(ready) {
         if (ready != null) {
@@ -59,6 +63,7 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                 if (ready != null) {
                     val current = list.firstVisibleItemIndex
                     TextButton(onClick = { showJump = true }) { Text("${current + 1} / ${ready.pageCount}") }
+                    IconButton(onClick = { showSearch = true }) { Icon(Icons.Filled.Search, "Search") }
                     IconButton(onClick = { model.toggleBookmark(current) }) {
                         if (current in bookmarks) Icon(Icons.Filled.Favorite, "Remove bookmark")
                         else Icon(Icons.Filled.FavoriteBorder, "Add bookmark")
@@ -70,8 +75,10 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
         val jump: (Int) -> Unit = { page ->
             showJump = false
             showPages = false
+            showSearch = false
             scope.launch { list.scrollToItem(page) }
         }
+        if (showSearch) ModalBottomSheet(onDismissRequest = { showSearch = false }) { SearchPanel(model, jump) }
         if (showJump && ready != null) JumpDialog(ready.pageCount, jump) { showJump = false }
         if (showPages && ready != null) ModalBottomSheet(onDismissRequest = { showPages = false }) {
             var onlyMarked by remember { mutableStateOf(false) }
@@ -126,6 +133,35 @@ fun ReaderScreen(onBack: () -> Unit, model: ReaderViewModel = hiltViewModel()) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPanel(model: ReaderViewModel, onJump: (Int) -> Unit) {
+    val result by model.searchState.collectAsState()
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("Search in PDF") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { model.search(query) })
+        )
+        if (result.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        result.message?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
+        LazyColumn(Modifier.fillMaxWidth()) {
+            items(result.hits.size) { index ->
+                val hit = result.hits[index]
+                ListItem(
+                    headlineContent = { Text("Page ${hit.page + 1}") },
+                    supportingContent = { Text(hit.snippet) },
+                    modifier = Modifier.clickable { onJump(hit.page) }
+                )
             }
         }
     }
